@@ -48,7 +48,9 @@
 //!         "feeSweep"?}: op is an Execute or ExecuteQueued of an approved Rotate naming `next`. Without
 //!         next.feeNote the old fee account is swept first (feeSweep), and the rotation waits for the
 //!         zone to include it; if the rotation then fails, the answer is {"error","detail","feeSweep"},
-//!         so the successor's fee note is not lost
+//!         so the successor's fee note is not lost. feeSweep.included says whether the zone included
+//!         the sweep: false when it was sent but not seen within MSIG_WAIT_S, and then its notes
+//!         are not known to be on chain
 //!   {"mode":"sweep","rpc","program","gms","createKey","pre" (the retired note),"collectFrom"?,
 //!    "next":{…,"pre","feeNote"}}
 //!       → {"hash","post","successorPost","feePost","swept","collected","inboundNext",…}: what reached the
@@ -486,10 +488,13 @@ async fn rotate(req: &Value, n: &Value, c: &SequencerClient, m: &Msig, next: &Ms
             let fee_post = p.fee_post.clone().ok_or("the successor's fee note does not decrypt")?;
             let old_post = p.fee_note_of(m).ok_or("the old fee account's new note does not decrypt")?;
             let hash = send(c, p.signed(&[])).await?;
-            swept = json!({"hash": hash, "feePost": hexb(&fee_post), "oldFeePost": hexb(&old_post), "swept": amount.to_string()});
+            swept = json!({"hash": hash, "feePost": hexb(&fee_post), "oldFeePost": hexb(&old_post), "swept": amount.to_string(),
+                           "included": false});
             if let Err(e) = included(c, next.fee_account().expect("private"), &fee_post).await {
+                // sent, not seen included: its notes may never be on chain, so a caller must not learn them
                 return Ok(json!({"error": "failed", "detail": e, "feeSweep": swept}));
             }
+            swept["included"] = json!(true);
             fee_post
         }
     };

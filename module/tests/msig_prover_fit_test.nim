@@ -8,7 +8,7 @@
 ##   4. a prover that reports nothing (the test CLI, chosen by its caller) is taken at its word;
 ##   5. the driver's manifest names the module its hook picks for the account's chain.
 
-import std/json
+import std/[json, os, strutils]
 import stint
 import ../src/wallet/msig_prover
 import ../src/drivers/[lez_msig, manifest, driver]
@@ -47,6 +47,16 @@ let e = effectFromJson(lezMsigEffect(p))
 check(moduleOf(d.manifest(e)) == "lez_msig_module", "unset, the hook names the v0.3 module")
 lezMsigProverFor = proc(chain: string): string = (if chain == "lez:dev04": proverModuleFor("v0.4") else: proverModuleFor("v0.3"))
 check(moduleOf(d.manifest(e)) == "lez_msig_v04_module", "set, the manifest names the v0.4 module for a v0.4 zone")
+
+# a hosted prover gets each mode by its own method (exo-3dc): the module sets the mode from it
+for m in ["exec", "fund", "scan", "topup", "feeSweep", "rotate", "sweep"]:
+  check(proverMethodFor(m) == m, m & " goes to the module's " & m)
+check(proverMethodFor("whatever") == "exec", "an unknown mode goes to exec, which refuses it")
+block:
+  # every job method the v0.4 module's contract declares is one the forwarding names
+  let lidl = readFile(currentSourcePath.parentDir.parentDir.parentDir / "programs/lez-msig/lez04/lez_msig_v04_module.lidl")
+  for m in ProverJobMethods:
+    check(("method " & m & "(request_json") in lidl, "lez_msig_v04_module declares " & m)
 
 if fails > 0:
   echo fails, " failed"

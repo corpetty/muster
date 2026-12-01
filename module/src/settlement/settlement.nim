@@ -599,6 +599,14 @@ proc rowsOf(p: JsonNode): seq[LezShard] =
     for i in 0 ..< h.len div 2: result.add byte(parseHexInt(h[2*i .. 2*i+1]))
   for r in p["rows"]: result.add LezShard(account: unz(r["account"].getStr()), program: unz(r["program"].getStr()))
 
+proc isRotationExecution*(op: seq[byte]): bool =
+  ## Whether a private instruction executes a rotation (D19): an Execute or ExecuteQueued of a
+  ## Rotate, which the prover's rotate mode proves. A Queue of one is an ordinary instruction.
+  try:
+    let ins = decodeInstruction(op)
+    ins.kind in {ikExecute, ikExecuteQueued} and ins.proposal.action.kind == akRotate
+  except CatchableError: false
+
 method submit*(s: LezMsigSettlement, tx: PreparedTx, ks: Keystore): TxRef =
   ## From this member's own funded LEZ account; a refusal to send raises.
   proc unz(h: string): seq[byte] =
@@ -607,9 +615,10 @@ method submit*(s: LezMsigSettlement, tx: PreparedTx, ks: Keystore): TxRef =
   let c = s.msigChainOf()
   # a private multisig's instruction goes to its prover, which builds the envelope with the
   # group's keys and proves it over the latest note (exo-efa)
-  # a rotation (D19) proves with the prover's rotate mode: the old fee account swept first, then
-  # one transaction retiring the vault into the successor the members re-derived before signing
-  let rotate = p{"proposal"}{"action"}{"kind"}.getStr() == "rotate"
+  # executing a rotation (D19) proves with the prover's rotate mode: the old fee account swept
+  # first, then one transaction retiring the vault into the successor the members re-derived
+  # before signing. Queuing one under a time lock is an ordinary instruction (exec).
+  let rotate = isRotationExecution(unz(p["op"].getStr()))
   let r = (if c of MsigPrivate and rotate: MsigPrivate(c).sendRotate(unz(p["op"].getStr()))
            elif c of MsigPrivate: MsigPrivate(c).sendOp(unz(p["op"].getStr()), p{"recipients"}.getElems().mapIt(unz(it.getStr())))
            else: c.sendMsig(rowsOf(p), unz(p["envelope"].getStr())))
