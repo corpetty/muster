@@ -6,9 +6,12 @@
 ## names a level (exo-9eed: delivery's own fleet configs say DEBUG, and a long-lived peer
 ## filled a disk), inside messagingOverrides beside a preset (delivery refuses a bare
 ## top-level key there), once (it refuses both spellings together), at the top level of a
-## flat config; anything else passes through untouched.
+## flat config; anything else passes through untouched. Beside a preset the fleet's
+## entry nodes go to the node as messagingOverrides.entry-node, so a re-keyed fleet is
+## reached through muster's list and not the one compiled into delivery (exo-5e2), unless
+## the config names its own; the fleets muster carries are infra/fleets' own, verbatim.
 
-import std/[json, strutils]
+import std/[json, strutils, os]
 import ../src/transport/node_config
 
 const Fleet = """{"mode":"Core","preset":"logos.dev","entryNodes":["/dns4/a/tcp/30303/p2p/A","/dns4/b/tcp/30303/p2p/B"]}"""
@@ -20,7 +23,8 @@ block preset:
   doAssert j["preset"].getStr() == "logos.dev" and j["mode"].getStr() == "Core"
   doAssert j["messagingOverrides"]["quic-support"].getBool() == false
   doAssert c.storePeers == @["/dns4/a/tcp/30303/p2p/A", "/dns4/b/tcp/30303/p2p/B"]
-  echo "1. a fleet config: entryNodes leave createNode and stay store peers; QUIC off OK"
+  doAssert j["messagingOverrides"]["entry-node"] == %c.storePeers, c.createNode
+  echo "1. a fleet config: entryNodes leave the top level for entry-node and stay store peers; QUIC off OK"
 
 block quicOn:
   let c = nodeConfigFor(Fleet, quic = true)
@@ -141,3 +145,24 @@ block nodeElsewhere:
   for raw in ["", "null", "not json", "[1]"]:
     doAssert not nodeStartedElsewhere(raw), "no answer is not evidence of another app: " & raw
   echo "10. a node another app started is told from one Muster booted OK"
+
+block ownEntryNodes:
+  # a config that names its own entry nodes beside the preset keeps them
+  for k in ["entry-node", "entryNodes"]:
+    let raw = """{"preset":"logos.dev","entryNodes":["/dns4/a"],"messagingOverrides":{"""" & k & """":["/dns4/mine"]}}"""
+    let mo = parseJson(nodeConfigFor(raw).createNode)["messagingOverrides"]
+    doAssert mo[k] == %["/dns4/mine"] and mo.len == 3, $mo
+    doAssert (k == "entry-node") or not mo.hasKey("entry-node"), $mo
+  echo "11. a config's own entry-node beside the preset is kept OK"
+
+block fleetsAreInfraFleets:
+  let dir = currentSourcePath().parentDir.parentDir.parentDir / "infra" / "fleets"
+  doAssert fleetPreset(DefaultFleet).len > 0
+  for (name, cfg) in FleetPresets:
+    let want = parseJson(readFile(dir / name & ".json"))["delivery_createNode_config"]
+    doAssert parseJson(cfg) == want,
+      name & ": the embedded fleet differs from infra/fleets/" & name & ".json; paste it into node_config.FleetPresets"
+    let c = nodeConfigFor(cfg)
+    doAssert parseJson(c.createNode)["messagingOverrides"]["entry-node"] == want["entryNodes"]
+  doAssert fleetPreset("nowhere") == ""
+  echo "12. the fleets muster carries are infra/fleets', and their nodes reach the node OK"

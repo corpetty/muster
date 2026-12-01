@@ -341,10 +341,10 @@ var gLezQuestProgram = getEnv("MUSTER_LEZ_QUEST_PROGRAM", "")   ## the quest rec
   ## who sends a settling transaction and pays its fee (exo-a50.1.5): "self" = this
   ## instance's own key, signed locally and sent raw; "unlocked:<0x…>" = an account the
   ## node itself unlocks (anvil's dev accounts) via eth_sendTransaction.
-const DefaultFleet = "logos.dev"
-  ## The fleet a fresh instance joins (exo-eb6.2). Since Testnet v0.3 (delivery
-  ## v0.3.0) a node on logos.test needs the RLN modules loaded, and sends nothing until
-  ## it has an active, funded RLN membership (exo-eb6.3); logos.dev (cluster 3) runs no RLN.
+# DefaultFleet (node_config) is the fleet a fresh instance joins (exo-eb6.2). Since
+# Testnet v0.3 (delivery v0.3.0) a node on logos.test needs the RLN modules loaded, and
+# sends nothing until it has an active, funded RLN membership (exo-eb6.3); logos.dev
+# (cluster 3) runs no RLN.
 
 var gLpLastLine = initTable[string, string]()
 proc lpDebugOnChange(key, line: string) =
@@ -355,17 +355,10 @@ proc lpDebugOnChange(key, line: string) =
   stderr.writeLine("MUSTER-LP " & key & " " & line)
 
 proc deliveryPreset(name: string): string =
-  ## Embedded fleet createNode configs, so delivery WORKS out of the box (invariant 8
-  ## says the infra is user-configurable, not that it must start empty). Keep in sync
-  ## with infra/fleets/<name>.json — regenerate those via infra/fleets/refresh.sh and
-  ## repaste here if the fleet's entry nodes rotate. A settings value may be one of
-  ## these short names or a full createNode JSON.
-  case name
-  of "logos.dev":
-    """{"mode":"Core","preset":"logos.dev","entryNodes":["/dns4/delivery-01.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8YokiNun9BkeA1ZRmhLbtNUvcwRr64F69tYj9fkGyuEP","/dns4/delivery-01.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmTUbnxLGT9JvV6mu9oPyDjqHK4Phs1VDJNUgESgNSkuby","/dns4/delivery-01.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm4S1JYkuzDKLKQvwgAhZKs9otxXqt8SCGtB4hoJP1S397","/dns4/delivery-02.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAkvwhGHKNry6LACrB8TmEFoCJKEX29XR5dDUzk3UT3UNSE","/dns4/delivery-02.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmMK7PYygBtKUQ8EHp7EfaD3bCEsJrkFooK8RQ2PVpJprH","/dns4/delivery-02.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8Y9kgBNtjxvCnf1X6gnZJW5EGE4UwwCL3CCm55TwqBiH"]}"""
-  of "logos.test":
-    """{"mode":"Core","preset":"logos.test","entryNodes":["/dns4/node-01.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmL3oU95jh1BZHozn3uNhx8HEneirgr8M1jEAapzXGDqRF","/dns4/node-01.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmQ9X2xDfPG3uL77V9piYDhjq14JhKCtcmNYsTMKNqrKCj","/dns4/node-01.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmF8WtwGPmeGHgYAX2277jHgy5cW9F7zsB8EqUjBZQAZQ3","/dns4/node-02.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAm28CoBZjpyxsanC8tQpbvZ7bZJnVYuB1EgFzb571qpWsV","/dns4/node-02.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmB8NYprrfQrgWVzsJtYWkfjsXbmJEGNMG6othXsQ53BwG","/dns4/node-02.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmUuXhUW9bdJpzN1kfDziFiUZo4bszTk66cvr7uuyCHXR7"]}"""
-  else: ""
+  ## The embedded fleet createNode configs (node_config.FleetPresets, held to
+  ## infra/fleets/<name>.json by delivery_node_config_test). A settings value may be one
+  ## of these short names or a full createNode JSON.
+  fleetPreset(name)
 
 proc deliveryConfigFor(v: string): string =
   ## Resolve a delivery setting: a short fleet name → its embedded preset; empty or the

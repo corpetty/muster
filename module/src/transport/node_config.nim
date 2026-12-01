@@ -7,9 +7,14 @@
 ## the config two ways. A config of only layered keys (`preset`, `mode`,
 ## `messagingOverrides`, …) boots the preset's network with OS-assigned ports. One
 ## bare key beside them, `entryNodes` included, switches it to the legacy flat shape,
-## whose TCP port defaults to 60000, so a second instance on the same machine cannot
-## start. v0.3's presets carry their own entry nodes, so a config that names a preset
-## goes to createNode without them.
+## whose TCP port defaults to 60000 and whose sharding is static with no shards, so a
+## second instance on the same machine cannot start and the room's topics go unrouted.
+## So beside a preset the entry nodes go inside `messagingOverrides`, as `entry-node`,
+## which replaces the preset's own list (exo-5e2). A preset's list is compiled into
+## delivery and goes stale when the fleet is re-keyed: on 2026-12-01 every logos.dev
+## node had a new peer id, delivery 0.3.3 and 0.4.0 both still carried the old ones, and
+## a node booted on the preset alone dialled none of the fleet. A config that sets
+## `entry-node` itself keeps its own.
 ##
 ## QUIC is off unless asked for. Delivery v0.3.0 dials QUIC first. From where muster
 ## was tested, every QUIC dial to the logos.dev fleet timed out after 3 s, and store
@@ -48,6 +53,24 @@ type
     mixOff = "off"             ## delivery's default (None): never mix
     mixPreferred = "preferred" ## mix first, the plain path when mix cannot carry it
     mixRequired = "required"   ## mix only: a send mix cannot carry fails
+
+const
+  DefaultFleet* = "logos.dev"
+  FleetPresets* = [
+    # infra/fleets/<name>.json's delivery_createNode_config, verbatim: the module carries
+    # its fleets so delivery works out of the box (invariant 8 says the infra is
+    # user-configurable, not that it must start empty). Peer ids rotate when a node is
+    # re-keyed: run infra/fleets/refresh.sh and paste here; delivery_node_config_test
+    # refuses a copy that differs from infra/fleets.
+    ("logos.dev", """{"mode":"Core","preset":"logos.dev","entryNodes":["/dns4/delivery-01.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmGrh92YTu2UpCHeY8tWAfUhwCkzt48zcX2jjrimQrbEbq","/dns4/delivery-01.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmQabBHENv6kgCHAT8Cic517WQqE6RRtrmKVRCDVfazVNj","/dns4/delivery-01.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAkwEoBh8ALMQDQbK2augCbpc4Ex8mt4e2JWpP9xnSPetoi","/dns4/delivery-02.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm4e3iRT5XumvXDGy2Xa2XybTJsLtqkTiEQacjs2zq661K","/dns4/delivery-02.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmHCgyhHbfhoSdWcsU1ka7Dpx9ZEXfi2qDqSGL2RwnNv4t","/dns4/delivery-02.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm9FDUrL2iGDsEFYntjLAFrZEoENgEYjHvPvM14acFCZ3Z"]}"""),
+    ("logos.test", """{"mode":"Core","preset":"logos.test","entryNodes":["/dns4/node-01.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmLMrXFsmuf8vB9hffn9DuKmjeY1uTsCjZwDrVyBtcBB45","/dns4/node-01.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmN2cCRGr3UWnuvrguHWGPbey2KjCwiCRHE1ELYiPob9uH","/dns4/node-01.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmF2zynDrd5N4C3feScpojZy7B7guRcqtVhvynTrmUWqcG","/dns4/node-02.ac-cn-hongkong-c.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmUZVardTBhqmmTK6wHUAm3SB66mEv5SdfoKwf2X77wTk9","/dns4/node-02.do-ams3.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmPafWwkUdmfNmm9agyNaKhHPkwLKRJx2WzP4YxCtZpsGT","/dns4/node-02.gc-us-central1-a.logos.test.status.im/tcp/30303/p2p/16Uiu2HAmNaXL7SXLyAyqAPxpBDayVnD9R9S5AyMZUhoK6C2L5uEc"]}"""),
+  ]
+
+proc fleetPreset*(name: string): string =
+  ## The createNode config of a fleet muster carries, by its short name; "" for any other.
+  for (n, c) in FleetPresets:
+    if n == name: return c
+  ""
 
 const LogLevels* = ["TRACE", "DEBUG", "INFO", "NOTICE", "WARN", "ERROR", "FATAL"]
 
@@ -104,6 +127,10 @@ proc nodeConfigFor*(cfgJson: string, quic = false, logLevel = "INFO", mix = mixO
     if j.hasKey("entryNodes"): j.delete("entryNodes")
     if not j.hasKey("messagingOverrides") or j["messagingOverrides"].kind != JObject:
       j["messagingOverrides"] = newJObject()
+    let mo = j["messagingOverrides"]
+    if result.storePeers.len > 0 and keyCI(mo, "entry-node").len == 0 and
+        keyCI(mo, "entryNodes").len == 0:
+      mo["entry-node"] = %result.storePeers
     if not quic and not j["messagingOverrides"].hasKey("quic-support"):
       j["messagingOverrides"]["quic-support"] = %false
   let level = (if logLevel.toUpperAscii() in LogLevels: logLevel.toUpperAscii() else: "INFO")

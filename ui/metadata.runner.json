@@ -88,6 +88,9 @@
     },
     {
       "intent": "monero.wallet.send"
+    },
+    {
+      "intent": "keystore.accounts.open"
     }
   ]
 }
