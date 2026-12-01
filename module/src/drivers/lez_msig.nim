@@ -57,16 +57,29 @@ type
     epoch*: uint64            ## the config epoch the disclosure read
     config*: MsigConfig
     private*: bool            ## a group-owned private PDA: its state is a note only members read
+    lineage*: seq[seq[byte]]  ## D19: the create keys of the multisigs this one succeeds, newest first:
+                              ## its members' approval keys were made under those (msigLabels)
 
   LezMsigDriver* = ref object of Driver
     account*: LezMsigAccount
     pending: seq[byte]        ## the approve message contributions currently verify against
     pendingSigners: seq[Key32] ## for a spend: the limit's signers, the only keys that count
+    successorCheck*: proc(p: MsigProposal): string {.closure.}
+      ## D19: before THIS member signs a Rotate, "" when the successor it names derives from
+      ## (program, its create key, the new group secret sealed to this member), else why not.
+      ## The host sets it (it holds the room and the prover); unset, no rotation is signed here.
 
 proc msigLabel*(createKey: openArray[byte]): string =
   ## The keystore label of THIS member's approval key for one multisig: one key per
   ## multisig, so two multisigs never share an approver key on chain.
   "lez-msig/" & hexOf(createKey)
+
+proc msigLabels*(a: LezMsigAccount): seq[string] =
+  ## The labels this member's approval key for the multisig may be under: its own create key's,
+  ## then, for a rotation's successor (D19), those of the multisigs it succeeds, whose keys it
+  ## carries over.
+  result = @[msigLabel(a.createKey)]
+  for ck in a.lineage: result.add msigLabel(ck)
 
 proc unhx(s: string): seq[byte] =
   var h = s.strip()
@@ -77,8 +90,10 @@ proc unhx(s: string): seq[byte] =
 proc configJsonOf*(a: LezMsigAccount): string =
   ## What a disclosure carries as its config: enough to re-derive the account and read its
   ## rules.
-  $(%*{"program": hexOf(a.program), "createKey": hexOf(a.createKey), "zone": hexOf(a.zone),
-       "placement": (if a.private: "private" else: "public"), "epoch": $a.epoch, "config": hexOf(borsh(a.config))})
+  var j = %*{"program": hexOf(a.program), "createKey": hexOf(a.createKey), "zone": hexOf(a.zone),
+             "placement": (if a.private: "private" else: "public"), "epoch": $a.epoch, "config": hexOf(borsh(a.config))}
+  if a.lineage.len > 0: j["lineage"] = %a.lineage.mapIt(hexOf(it))
+  $j
 
 proc lezMsigAccountOf*(chain, address, config: string): tuple[ok: bool, account: LezMsigAccount, detail: string] =
   ## Re-derive the account a member disclosed: the address must be the public PDA its config
@@ -94,6 +109,10 @@ proc lezMsigAccountOf*(chain, address, config: string): tuple[ok: bool, account:
     if program.len != 32 or createKey.len != 32 or zone.len != 32:
       return (false, LezMsigAccount(), "program, create key and zone are 32 bytes each")
     let cfg = decodeMsigConfig(unhx(c{"config"}.getStr()))
+    var lineage: seq[seq[byte]]
+    for x in c{"lineage"}.getElems():
+      let k = unhx(x.getStr())
+      if k.len == 32: lineage.add k
     if placement == "private":
       # a group-owned private PDA: its address takes the group's keys to derive, so only a member
       # holding the group secret checks it (through the prover's derive); here it is what was
@@ -102,7 +121,7 @@ proc lezMsigAccountOf*(chain, address, config: string): tuple[ok: bool, account:
       if a.len != 32: return (false, LezMsigAccount(), "a private multisig's address is 32 bytes")
       let acct = LezMsigAccount(chain: chain, program: program, createKey: createKey, zone: zone, address: a,
                                 accountId: chain & ":" & hexOf(a), epoch: parseBiggestUInt(c{"epoch"}.getStr("0")),
-                                config: cfg, private: true)
+                                config: cfg, private: true, lineage: lineage)
       if cfg.members.len == 0 or cfg.threshold == 0 or cfg.threshold > approvalWeight(cfg, cfg.members.mapIt(it.key)):
         return (false, acct, "the config's threshold does not fit its approvers")
       return (true, acct, "a private multisig of program " & hexOf(program) & ": " & $cfg.threshold & " of " &
@@ -110,7 +129,7 @@ proc lezMsigAccountOf*(chain, address, config: string): tuple[ok: bool, account:
     let a = multisigPublic(program, createKey)
     let acct = LezMsigAccount(chain: chain, program: program, createKey: createKey, zone: zone, address: a,
                               accountId: chain & ":" & hexOf(a), epoch: parseBiggestUInt(c{"epoch"}.getStr("0")),
-                              config: cfg)
+                              config: cfg, lineage: lineage)
     if hexOf(unhx(address)) != hexOf(a):
       return (false, acct, "the address " & address & " is not the PDA this program and create key derive (" & hexOf(a) & ")")
     if cfg.members.len == 0 or cfg.threshold == 0 or cfg.threshold > approvalWeight(cfg, cfg.members.mapIt(it.key)):
@@ -199,7 +218,25 @@ proc refusalOf(d: LezMsigDriver, p: MsigProposal): string =
   if p.zone != d.account.zone: return "the proposal names another zone"
   if d.account.config.memberOf(p.proposer).isNone: return "the proposer is not a member"
   if (d.account.config.memberOf(p.proposer).get.roles and RolePropose) == 0: return "the proposer may not propose"
+  if p.action.kind == akRotate:
+    # D19: a public multisig has no group secret to leave behind; it removes a member in place
+    if not d.account.private: return "a rotation is for a private multisig: a public one removes a member with a config change"
+    if p.action.successor == d.account.address: return "the successor is the multisig itself"
+    if p.action.successorKey == d.account.createKey: return "the successor's create key is the multisig's own"
   ""
+
+proc rotateRefusal(d: LezMsigDriver, p: MsigProposal): string =
+  ## Before THIS member signs a Rotate (D19): its changes leave a configuration the program takes,
+  ## and the successor it names is one this member's client derives from the new group secret
+  ## sealed to them (invariant 1: re-derive, refuse on mismatch). The program cannot check the
+  ## successor: an address only its proposer can derive would hand the vault to an account the
+  ## others could not operate. Checked when signing, never when counting.
+  if p.action.kind != akRotate: return ""
+  try: discard applyChanges(d.account.config, p.action.changes)
+  except ValueError as err: return "the rotation's changes leave no valid configuration: " & err.msg
+  if d.successorCheck == nil: return "this client cannot check the successor a rotation names, so it does not sign it"
+  {.cast(gcsafe).}:   # the host's check reads its room and asks its prover, on the module thread
+    result = d.successorCheck(p)
 
 method describe*(d: LezMsigDriver): DriverDescriptor =
   ## The threshold as a count of approvals: exact when every weight is 1; with weights, the
@@ -287,6 +324,7 @@ method signRefusal*(d: LezMsigDriver, e: Effect): string =
     let p = proposalOf(e)
     result = d.refusalOf(p)
     if result.len == 0: result = d.payeeRefusal(e, p)
+    if result.len == 0: result = d.rotateRefusal(p)
   except CatchableError as err: result = "not a lez-msig proposal: " & err.msg
 
 proc contributionOf*(signer, sig: seq[byte]): seq[byte] =
@@ -344,7 +382,7 @@ proc myMsigLabel*(ks: Keystore, a: LezMsigAccount): string =
   ## ceremony, or an account of theirs the room set it up with (exo-1f9), whichever the
   ## multisig's config holds. The derived one when it holds neither (the member is not in it).
   let own = msigLabel(a.createKey)
-  labelAmong(ks, a.config.members.mapIt(it.key), @[own]).get(own)
+  labelAmong(ks, a.config.members.mapIt(it.key), msigLabels(a)).get(own)
 
 method signInApp*(d: LezMsigDriver, e: Effect, ks: Keystore, attestDigest: array[32, byte]): InAppSig =
   ## The member's approval key for THIS multisig signs the approve message, and attests the
@@ -355,7 +393,7 @@ method signInApp*(d: LezMsigDriver, e: Effect, ks: Keystore, attestDigest: array
     let l = d.account.config.limitOf(sp.limit)
     if l.isNone: raise newException(ValueError, "the multisig has no spending limit " & $sp.limit)
     let own = msigLabel(d.account.createKey)
-    let label = labelAmong(ks, l.get.signers, @[own]).get(own)
+    let label = labelAmong(ks, l.get.signers, msigLabels(d.account)).get(own)
     let key = ks.lezMemberKey(label)
     var msg: array[32, byte]
     let sm = spendMsg(sp)
@@ -415,6 +453,7 @@ method manifest*(d: LezMsigDriver, effect: Effect): ActionManifest =
       of akTransfer: touches.add touch(d.account.chain & ":" & hexOf(p.action.to), tmWrite)
       of akCall:
         for r in p.action.rows: touches.add touch(d.account.chain & ":" & hexOf(r.account), tmWrite)
+      of akRotate: touches.add touch(d.account.chain & ":" & hexOf(p.action.successor), tmWrite)   # D19: the vault moves there
       else: discard
   except CatchableError: discard
   if d.account.private:

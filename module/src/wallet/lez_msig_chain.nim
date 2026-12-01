@@ -27,6 +27,9 @@ type
     state*: MsigState
     balance*: UInt128             ## the vault: the account's native balance
     height*: uint64
+    retired*: bool                ## D19: the account holds a retired record, not a state (found is false)
+    successor*: seq[byte]         ## …naming the successor every balance found here goes to
+    retiredEpoch*: uint64         ## …and the epoch the successor started at
 
   MsigSent* = object
     ok*: bool
@@ -125,8 +128,13 @@ method readMsig*(c: MsigLive, account: seq[byte]): MsigRead =
   result = MsigRead(height: h, balance: a.balance)
   for (prog, data) in a.shards:
     if prog == c.program and data.len > 0:
-      result.found = true
-      result.state = decodeMsigState(data)
+      if data[0] == RetiredMark:
+        # D19: a retired record names its successor; there is no state to act on here
+        let r = decodeRetired(data)
+        (result.retired, result.successor, result.retiredEpoch) = (true, r.successor, r.epoch)
+      else:
+        result.found = true
+        result.state = decodeMsigState(data)
 
 method sendMsig*(c: MsigLive, shards: seq[LezShard], instruction: seq[byte]): MsigSent =
   ## One public transaction to the program, from this member's funded account, which pays its

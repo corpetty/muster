@@ -445,6 +445,9 @@ proc assembleSpend(s: LezMsigSettlement, c: MsigChain, d: LezMsigDriver, effect:
   try: r = c.readMsig(d.account.address)
   except CatchableError as e:
     return Assembled(ok: false, error: "not-settleable", detail: "could not read the multisig: " & e.msg)
+  if r.retired:
+    return Assembled(ok: false, error: "not-settleable",
+                     detail: "retired: the multisig rotated (D19); act at its successor " & hexOf(r.successor))
   if not r.found: return Assembled(ok: false, error: "not-settleable", detail: "the multisig is not on chain")
   let st = r.state
   if sp.epoch != st.epoch:
@@ -514,6 +517,9 @@ method assemble*(s: LezMsigSettlement, drv: Driver, effect: Effect,
   try: r = c.readMsig(d.account.address)
   except CatchableError as e:
     return Assembled(ok: false, error: "not-settleable", detail: "could not read the multisig: " & e.msg)
+  if r.retired:
+    return Assembled(ok: false, error: "not-settleable",
+                     detail: "retired: the multisig rotated (D19); act at its successor " & hexOf(r.successor))
   if not r.found: return Assembled(ok: false, error: "not-settleable", detail: "the multisig is not on chain")
   let st = r.state
   let now = c.nowMs()
@@ -601,7 +607,11 @@ method submit*(s: LezMsigSettlement, tx: PreparedTx, ks: Keystore): TxRef =
   let c = s.msigChainOf()
   # a private multisig's instruction goes to its prover, which builds the envelope with the
   # group's keys and proves it over the latest note (exo-efa)
-  let r = (if c of MsigPrivate: MsigPrivate(c).sendOp(unz(p["op"].getStr()), p{"recipients"}.getElems().mapIt(unz(it.getStr())))
+  # a rotation (D19) proves with the prover's rotate mode: the old fee account swept first, then
+  # one transaction retiring the vault into the successor the members re-derived before signing
+  let rotate = p{"proposal"}{"action"}{"kind"}.getStr() == "rotate"
+  let r = (if c of MsigPrivate and rotate: MsigPrivate(c).sendRotate(unz(p["op"].getStr()))
+           elif c of MsigPrivate: MsigPrivate(c).sendOp(unz(p["op"].getStr()), p{"recipients"}.getElems().mapIt(unz(it.getStr())))
            else: c.sendMsig(rowsOf(p), unz(p["envelope"].getStr())))
   if not r.ok: raise newException(WalletError, "the sequencer refused it: " & r.error)
   TxRef(chain: tx.chain, id: r.hash)
@@ -626,6 +636,12 @@ method watch*(s: LezMsigSettlement, txRef: TxRef): Finality =
     if pc.failure(s.queuedRef).len > 0:
       return Finality(status: fsFailed, detail: "the program refused the execution while proving: " & pc.failure(s.queuedRef))
   let r = c.readMsig(s.driver.account.address)
+  if r.retired:
+    # D19: a retired multisig names its successor; a rotation is final once it names this one's
+    if s.sentKind != ikSpend and s.proposal.action.kind == akRotate and r.successor == s.proposal.action.successor:
+      return Finality(status: fsFinal, detail: "rotated at height " & $r.height & ": the vault moved to its successor " &
+                                               hexOf(r.successor))
+    return Finality(status: fsFailed, detail: "the multisig is retired: it acts at its successor " & hexOf(r.successor))
   if not r.found: return Finality(status: fsFailed, detail: "the multisig is no longer on chain")
   if s.sentKind == ikSpend:
     if not r.state.nonceFree(s.spend.nonce): return Finality(status: fsFinal, detail: "spent at height " & $r.height)
@@ -646,7 +662,8 @@ method watch*(s: LezMsigSettlement, txRef: TxRef): Finality =
     let ex = c.myExecutor(s.driver, s.proposal)
     if not ex.ok: return Finality(status: fsPending, detail: "queued and ready, waiting on an EXECUTE member: " & ex.why)
     ins.executor = ex.signed
-    let sent = (if c of MsigPrivate: MsigPrivate(c).sendOp(borsh(ins))
+    let sent = (if c of MsigPrivate and s.proposal.action.kind == akRotate: MsigPrivate(c).sendRotate(borsh(ins))
+                elif c of MsigPrivate: MsigPrivate(c).sendOp(borsh(ins))
                 else: c.sendMsig(msigShards(c.program, s.driver.account.address, ins),
                                  envelopePublic(s.driver.account.createKey, ins)))
     if not sent.ok: return Finality(status: fsPending, detail: "the lock ended; sending failed, retrying: " & sent.error)

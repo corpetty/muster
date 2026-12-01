@@ -18,6 +18,13 @@
 ## answer the new one (`feePost`), and `onFeeNote` hands it to the host to seal into the room.
 ## `topUp` funds the fee account from this member's public account, signed like a deposit. On
 ## v0.3 the prover answers no `feePost`, and none of this applies.
+##
+## D19 (exo-3dc), on a v0.4 program that can rotate: `sendRotate` proves an approved Rotate with the
+## prover's `rotate` mode, which first sweeps the old fee account into the successor's; once the
+## chain includes it, the successor's first notes go to its own seam (`next`, whose `onNote` and
+## `onFeeNote` seal them to the members who stay) and the old account's retired note to `onRetired`.
+## `sweepTo` forwards whatever reached the retired vault since. `rotates` asks the prover whether
+## the program can.
 
 import std/[json, options, sequtils, strutils, tables]
 import stint
@@ -41,6 +48,11 @@ type
     post, feePost: seq[byte]
     cursor: string                ## inboundNext: where the next collection starts (v0.4)
     applied: bool
+    rotate: bool                  ## D19: a rotation (the fee sweep, then the Rotate)
+    sweep: bool                   ## D19: a sweep of the retired vault into its successor
+    next: MsigPrivate             ## …the successor's seam, which learns its notes
+    succPost, oldFeePost: seq[byte]
+    feeSwept: bool                ## a rotation whose fee sweep landed though the Rotate failed: sealed once
 
   MsigPrivate* = ref object of MsigLive
     prover*: MsigProver
@@ -53,6 +65,13 @@ type
     feeNoteN*: int                ## its number; -1 before the first top-up
     inboundCursor*: string        ## v0.4: where the next deposits from outside are collected from
     onFeeNote*: proc(n: int, note: seq[byte], hash: string) {.closure.}
+    successorFor*: proc(createKey: seq[byte]): MsigPrivate {.closure.}
+      ## D19: the seam of the successor a Rotate names, for THIS member (its group secret sealed
+      ## to them); the host sets it, and raises when they hold none
+    onRetired*: proc(n: int, note: seq[byte], feeN: int, feeNote: seq[byte], hash: string) {.closure.}
+      ## D19: once a rotation lands, this account's retired note and its swept fee account's note;
+      ## the host seals them to the members who stay, never to the one who left
+    derived: JsonNode             ## the prover's derive answer, read once
     jobs: Table[string, PrivJob]
 
 proc newMsigPrivate*(rpc: LezRpc, rpcUrl: string, ks: Keystore, chain: string, program: seq[byte],
@@ -89,9 +108,29 @@ proc request(c: MsigPrivate, mode: string): JsonNode =
      "createKey": hexOf(c.createKey), "pre": (if c.note.len > 0: %hexOf(c.note) else: newJNull()),
      "feeNote": (if c.feeNote.len > 0: %hexOf(c.feeNote) else: newJNull())}
 
+proc deriveAnswer(c: MsigPrivate): JsonNode =
+  if c.derived == nil:
+    let a = c.prover.derive(c.request("derive"))
+    if a.hasKey("error"): raise newException(WalletError, "the prover could not derive it: " & a{"detail"}.getStr())
+    c.derived = a
+  c.derived
+
 proc derive*(c: MsigPrivate): seq[byte] =
   ## The multisig's private PDA, which only a holder of the group secret can derive.
-  let a = c.prover.derive(c.request("derive"))
+  unz(c.deriveAnswer()["account"].getStr())
+
+proc rotates*(c: MsigPrivate): bool =
+  ## D19: whether the multisig's program can rotate, as the prover reads its image from the zone.
+  ## The deployed v0.4 program predates rotation, and v0.3 has none: its members move by D11.
+  c.deriveAnswer(){"rotates"}.getBool(false)
+
+proc deriveWith*(c: MsigPrivate, gms, createKey: seq[byte]): seq[byte] =
+  ## The account another group secret and create key derive at this multisig's program: a
+  ## rotation's successor, as an approver re-derives it (D19, invariant 1).
+  var r = c.request("derive")
+  r["gms"] = %hexOf(gms)
+  r["createKey"] = %hexOf(createKey)
+  let a = c.prover.derive(r)
   if a.hasKey("error"): raise newException(WalletError, "the prover could not derive it: " & a{"detail"}.getStr())
   unz(a["account"].getStr())
 
@@ -103,6 +142,10 @@ method readMsig*(c: MsigPrivate, account: seq[byte]): MsigRead =
   if st.isSome:
     result.found = true
     result.state = st.get
+  let rt = noteRetired(n, c.program)
+  if rt.isSome:
+    # D19: retired; the note names the successor, and holds what reached it since (a sweep's)
+    (result.retired, result.successor, result.retiredEpoch) = (true, rt.get.successor, rt.get.epoch)
   result.balance = noteBalance(n)
 
 proc submitted(c: MsigPrivate, a: JsonNode, fund: bool, topUp = false): MsigSent =
@@ -122,6 +165,52 @@ proc sendOp*(c: MsigPrivate, op: seq[byte], recipients: seq[seq[byte]] = @[]): M
   if recipients.len > 0:
     r["recipients"] = %recipients.mapIt(hexOf(it))
   c.submitted(c.prover.submit(r), fund = false)
+
+proc nextJson(next: MsigPrivate, withPre: bool): JsonNode =
+  result = %*{"gms": hexOf(next.gms), "createKey": hexOf(next.createKey),
+              "feeNote": (if next.feeNote.len > 0: %hexOf(next.feeNote) else: newJNull())}
+  if withPre: result["pre"] = (if next.note.len > 0: %hexOf(next.note) else: newJNull())
+
+proc sendRotate*(c: MsigPrivate, op: seq[byte], next: MsigPrivate = nil): MsigSent =
+  ## D19: an approved Rotate (an Execute or ExecuteQueued, borsh), proved with the prover's
+  ## `rotate` mode: unless the successor's fee account already holds the old one's balance (a
+  ## retry), the old fee account is swept into it first, in a transaction of its own. `next` is
+  ## the successor's seam; by default `successorFor` the create key the Rotate names.
+  if c.note.len == 0: return MsigSent(ok: false, error: "the multisig is not created yet")
+  var nx = next
+  if nx == nil:
+    try:
+      let ins = decodeInstruction(op)
+      if ins.kind notin {ikExecute, ikExecuteQueued} or ins.proposal.action.kind != akRotate:
+        return MsigSent(ok: false, error: "not an execution of a rotation")
+      if c.successorFor == nil: return MsigSent(ok: false, error: "this client holds no successor for the rotation")
+      nx = c.successorFor(ins.proposal.action.successorKey)
+    except CatchableError as e: return MsigSent(ok: false, error: e.msg)
+  var r = c.request("rotate")
+  r["op"] = %hexOf(op)
+  r["next"] = nextJson(nx, withPre = false)
+  let a = c.prover.submit(r)
+  if a.hasKey("error"): return MsigSent(ok: false, error: a{"error"}.getStr() & ": " & a{"detail"}.getStr())
+  let id = "job:" & a{"job"}.getStr()
+  c.jobs[id] = PrivJob(n: c.noteN + 1, feeN: c.feeNoteN + 1, rotate: true, next: nx)
+  MsigSent(ok: true, hash: id)
+
+proc sweepTo*(c: MsigPrivate, next: MsigPrivate): MsigSent =
+  ## D19: whatever reached this RETIRED multisig since its rotation (a deposit proved into its
+  ## note, or a payment to its address from outside, collected from the room's cursor) forwarded
+  ## to its successor `next`, the fee from the successor's fee account. With nothing there the
+  ## prover proves nothing, and the job fails "nothing-to-sweep".
+  if c.note.len == 0 or next.note.len == 0 or next.feeNote.len == 0:
+    return MsigSent(ok: false, error: "the room carries no note of the retired vault or of its successor yet")
+  var r = c.request("sweep")
+  r["feeNote"] = newJNull()
+  r["collectFrom"] = %(if c.inboundCursor.len > 0: c.inboundCursor else: "0")
+  r["next"] = nextJson(next, withPre = true)
+  let a = c.prover.submit(r)
+  if a.hasKey("error"): return MsigSent(ok: false, error: a{"error"}.getStr() & ": " & a{"detail"}.getStr())
+  let id = "job:" & a{"job"}.getStr()
+  c.jobs[id] = PrivJob(n: c.noteN + 1, feeN: c.feeNoteN, sweep: true, next: next)
+  MsigSent(ok: true, hash: id)
 
 proc recover*(c: MsigPrivate, fromBlock = 1'u64): MsigSent =
   ## Read the newest note from the chain, for when the member whose transaction landed went
@@ -196,6 +285,8 @@ method included*(c: MsigPrivate, hash: string): bool =
       j.post = unz(a{"post"}.getStr())
       j.feePost = unz(a{"feePost"}.getStr())
       j.cursor = a{"inboundNext"}.getStr()
+      j.succPost = unz(a{"successorPost"}.getStr())
+      j.oldFeePost = unz(a{"feeSweep"}{"oldFeePost"}.getStr())
       if j.scan:
         # nothing was sent: the note the chain holds, or none newer than the room's
         c.prover.forget(id)
@@ -227,6 +318,23 @@ method included*(c: MsigPrivate, hash: string): bool =
       c.prover.forget(id)
     else:
       j.failed = a{"error"}.getStr("failed") & ": " & a{"detail"}.getStr()
+      if j.sweep and a{"inboundNext"}.getStr().len > 0:
+        # nothing to sweep: the deposits' stream was read up to here
+        c.inboundCursor = a{"inboundNext"}.getStr()
+      if j.rotate and a{"feeSweep"}.kind == JObject and not j.feeSwept:
+        # D19: the fee sweep landed and the Rotate did not: the successor's fee account holds the
+        # old one's balance, so its note goes to the members who stay (a retry pays from it), and
+        # the old fee account's to the multisig's members now (it is still active)
+        j.feeSwept = true
+        let sw = a["feeSweep"]
+        let (old, succ) = (unz(sw{"oldFeePost"}.getStr()), unz(sw{"feePost"}.getStr()))
+        if succ.len > 0 and j.next != nil:
+          j.next.learnFee(j.next.feeNoteN + 1, succ)
+          if j.next.onFeeNote != nil: j.next.onFeeNote(j.next.feeNoteN, succ, sw{"hash"}.getStr())
+        if old.len > 0:
+          c.learnFee(j.feeN, old)
+          if c.onFeeNote != nil: c.onFeeNote(c.feeNoteN, old, sw{"hash"}.getStr())
+      c.prover.forget(id)
     c.jobs[hash] = j
     if j.failed.len > 0: return true
   var known = false
@@ -236,6 +344,29 @@ method included*(c: MsigPrivate, hash: string): bool =
   if not j.applied:
     j.applied = true
     c.jobs[hash] = j
+    if j.rotate:
+      # D19: the successor's first notes to its own seam (sealed to the members who stay), this
+      # account's retired note and swept fee note to onRetired, never to the member who left
+      let nx = j.next
+      nx.learn(nx.noteN + 1, j.succPost)
+      if nx.onNote != nil: nx.onNote(nx.noteN, j.succPost, j.txHash)
+      nx.learnFee(nx.feeNoteN + 1, j.feePost)
+      if nx.onFeeNote != nil: nx.onFeeNote(nx.feeNoteN, j.feePost, j.txHash)
+      c.learn(j.n, j.post)
+      if j.oldFeePost.len > 0: c.learnFee(j.feeN, j.oldFeePost)
+      if c.onRetired != nil: c.onRetired(j.n, j.post, (if j.oldFeePost.len > 0: j.feeN else: -1), j.oldFeePost, j.txHash)
+      return true
+    if j.sweep:
+      # D19: the retired vault's new note to its members now (those who stayed), the successor's
+      # new notes to its own seam
+      let nx = j.next
+      c.learn(j.n, j.post, j.cursor)
+      if c.onNote != nil: c.onNote(j.n, j.post, j.txHash)
+      nx.learn(nx.noteN + 1, j.succPost)
+      if nx.onNote != nil: nx.onNote(nx.noteN, j.succPost, j.txHash)
+      nx.learnFee(nx.feeNoteN + 1, j.feePost)
+      if nx.onFeeNote != nil: nx.onFeeNote(nx.feeNoteN, j.feePost, j.txHash)
+      return true
     if not j.topUp:
       c.learn(j.n, j.post, j.cursor)
       if c.onNote != nil: c.onNote(j.n, j.post, j.txHash)

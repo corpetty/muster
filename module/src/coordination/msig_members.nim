@@ -15,7 +15,9 @@
 ##     program no longer holds in any lez-msig of the room, who still holds the room's key.
 ##     One client does it, so the room re-keys once (CoordinationSession.expel): the removal's
 ##     proposer, or, when they removed themselves, the lowest remaining member;
-##   * memberIdsNow — the room identities a private multisig's notes and group secret go to.
+##   * memberIdsNow — the room identities a private multisig's notes and group secret go to;
+##   * rotationOf — D19: the rotation that retired a private multisig, its changes applied here
+##     like a config change's (so its removed member is re-keyed out of the room the same way).
 ##
 ## A change is applied when its proposal names the epoch the fold has reached, or an earlier
 ## one no older than the disclosure (a queued change executes after its epoch: the R.2
@@ -50,7 +52,8 @@ proc finalConfigChanges(events: seq[Event], multisig: seq[byte]): seq[tuple[inte
         let eff = effectFromJson(e.value)
         if eff.schemaId != LezMsigSchema: continue
         let p = proposalOf(eff)
-        if p.multisig == multisig and p.action.kind == akConfig: proposal[k[1]] = p
+        # a rotation applies its changes as a config change does, then retires the multisig (D19)
+        if p.multisig == multisig and p.action.kind in {akConfig, akRotate}: proposal[k[1]] = p
       except CatchableError: discard
     elif k.len == 4 and k[0] == "intent" and k[2] == "proposer" and k[1] notin proposer:
       proposer[k[1]] = k[3].toLowerAscii()
@@ -79,6 +82,16 @@ proc lezMsigNow*(events: seq[Event], a: LezMsigAccount): tuple[account: LezMsigA
     inc result.account.epoch
     result.applied.add AppliedChange(intent: x.intent, proposer: x.proposer, changes: x.p.action.changes)
     pending.delete(hit)
+
+proc rotationOf*(events: seq[Event], room: string, a: LezMsigAccount): Option[tuple[intent: string, rot: MsigRotation]] =
+  ## D19 (exo-3dc): the rotation that retired this multisig, once the room saw it reach final, with
+  ## the successor its proposer recorded. None while it is active.
+  for x in finalConfigChanges(events, a.address):
+    if x.p.action.kind != akRotate: continue
+    for r in rotationRecords(events):
+      if r.parent == hexOf(a.createKey) and r.createKey == hexOf(x.p.action.successorKey) and
+         r.successor == hexOf(x.p.action.successor):
+        return some((x.intent, r))
 
 proc isLezMsig(a: RoomAccount): bool = a.family in [LezMsigFamily, LezMsigPrivateFamily]
 
