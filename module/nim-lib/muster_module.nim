@@ -4203,7 +4203,8 @@ proc msigRotated(ck: string, n: int, retired: seq[byte], feeN: int, feeNote: seq
   for r in rotationRecords(evs):
     if r.parent == ck.toLowerAscii() and r.successor == msigbytes.hexOf(rt.get.successor): rec = some(r)
   if rec.isNone: raise newException(ValueError, "no record of the successor " & msigbytes.hexOf(rt.get.successor))
-  gSession.publishRetired(ks, rec.get, n, retired, feeN, feeNote, hash)
+  # with the deposits' cursor, so whichever member who stayed sweeps late deposits starts there
+  gSession.publishRetired(ks, rec.get, n, retired, feeN, feeNote, hash, cursor = gMsigPriv[ck].inboundCursor)
   # the successor is disclosed by msigTick, from the room, by any member who stayed
 
 var gMsigSweepAt = initTable[string, float]()   ## retired create key → when this client last tried a sweep
@@ -4361,10 +4362,10 @@ proc msigTick() =
       let now = memberIdsNow(evs, gSession.topic, a)
       let gms = groupSecretOf(evs, ks, gSession.topic, ck, now)
       if gms.isNone: continue
-      let ln = latestNote(evs, ks, gSession.topic, ck, now)
       for who in due:
         gSession.sealGroupSecretTo(ks, ck, gms.get, who)
-        if ln.found: gSession.sealNoteTo(ks, ck, ln.n, ln.note, ln.hash, who)
+        # the newest note with its deposits' cursor, and the fee account's newest note (v0.4)
+        discard gSession.sealLatestNotesTo(evs, ks, gSession.topic, ck, now, who)
         echo "[muster] sealed private lez-msig ", ck[0 ..< 8], "'s group secret to added member ", who[0 ..< 12], "…"
     except CatchableError: discard
   # D19: a rotated multisig's successor, disclosed once its first note is in the room, by any

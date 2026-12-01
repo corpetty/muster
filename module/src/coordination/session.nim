@@ -79,8 +79,11 @@ proc hexOf(b: openArray[byte]): string =
 const
   NoteFrameBytes* = 26 * 1024
     ## a lez-msig note or fee-note frame's plaintext envelope: its event's value is already a
-    ## fixed size (msig_room.NoteSealBytes, sealed), so this covers its key, its signatures
-    ## and up to about eighteen heads in `after`; more is rounded up to the next multiple
+    ## fixed size (msig_room.NoteSealBytes, sealed), so this covers its key, its signatures and
+    ## `after`, which names at most log.MaxHeads (8) heads; a note event names no `parents`. So
+    ## every note frame is this size (msig_note_seal_test §7) unless its note outgrows the largest
+    ## state the program allows (a shard another program wrote to the vault), which rounds up
+    ## to the next multiple
 
 proc framePadOf*(key: string): int =
   ## The fixed size a frame carrying an event with this key is padded to; 0: not padded.

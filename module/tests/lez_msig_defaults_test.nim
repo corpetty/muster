@@ -11,7 +11,9 @@
 ##   5. the live e2e's spend waits out a period too close to its end (exo-5ed);
 ##   6. a private Queue's at_ms leaves time for its proof (exo-30b): the proof commits to it, so
 ##      it is chosen before proving, from the proving budget, still a whole minute;
-##   7. a private multisig's submit and final events name no transaction (exo-421c).
+##   7. a private multisig's submit and final events name no transaction (exo-421c);
+##   8. a private Execute, ExecuteQueued and Spend leave time to prove them before their window
+##      closes (exo-30b).
 ## Needs the secp closure + libsodium.
 
 import std/[json, options, sequtils, strutils]
@@ -244,9 +246,22 @@ block:
                                            Account(chain: Chain, form: afPublic, id: "")))
   let r4 = s4.assemble(drv, effect, contributions)
   doAssert not r4.ok and "time lock" in r4.detail and "once proved" in r4.detail, r4.detail
-  # and one that fits after the private slack is queued: a whole minute left for ExecuteQueued
+  # a lock that leaves the Queue's slack and a whole minute, but not the time to prove the
+  # ExecuteQueued before the expiry, is refused for the private multisig (its ExecuteQueued is
+  # proved too, from the minute the lock ends) and queued for the public one
+  var tight = st
+  tight.config.timelockMs = p.expiresMs - ceilMinute(now0 + proveBudgetMs(2)) - 2 * Minute
+  let s6 = LezMsigSettlement(settlementFor(drv, FakePriv(chain: Chain, program: program, state: tight, now: now0,
+                                                         noteN: -1, feeNoteN: -1),
+                                           Account(chain: Chain, form: afPublic, id: "")))
+  let r6 = s6.assemble(drv, effect, contributions)
+  doAssert not r6.ok and "to prove its execution" in r6.detail, r6.detail
+  let s7 = LezMsigSettlement(settlementFor(drv, FakeChain(chain: Chain, program: program, state: tight, now: now0),
+                                           Account(chain: Chain, form: afPublic, id: "")))
+  doAssert s7.assemble(drv, effect, contributions).ok, "public: the same lock is queued"
+  # and one that leaves the ExecuteQueued's proving budget after the lock ends is queued
   var roomy = st
-  roomy.config.timelockMs = p.expiresMs - ceilMinute(now0 + proveBudgetMs(2)) - 2 * Minute
+  roomy.config.timelockMs = p.expiresMs - ceilMinute(now0 + proveBudgetMs(2)) - proveBudgetMs(1) - Minute
   let s5 = LezMsigSettlement(settlementFor(drv, FakePriv(chain: Chain, program: program, state: roomy, now: now0,
                                                          noteN: -1, feeNoteN: -1),
                                            Account(chain: Chain, form: afPublic, id: "")))
@@ -254,6 +269,13 @@ block:
   doAssert r5.ok, r5.detail
   let i5 = decodeInstruction(hexToBytes(parseJson(r5.tx.payload)["op"].getStr()))
   doAssert ceilMinute(i5.atMs + roomy.config.timelockMs) < p.expiresMs
+  doAssert p.expiresMs - ceilMinute(i5.atMs + roomy.config.timelockMs) >= proveBudgetMs(1)
+
+  # a v0.4 multisig (it has a deposits' cursor) may collect up to four deposits in the same proof
+  let v04 = FakePriv(chain: Chain, program: program, state: st, now: now0, noteN: -1, feeNoteN: -1,
+                     inboundCursor: "17")
+  doAssert queueOf(v04).atMs == ceilMinute(now0 + proveBudgetMs(2, MaxCollect))
+  doAssert proveBudgetMs(2, MaxCollect) == proveBudgetMs(2) + ProveSlowdown * ProvePerDepositMs * uint64(MaxCollect)
 
   # ExecuteQueued is unchanged: its at_ms is the EARLIEST it may land, so a slow proof only lands
   # it later, inside [at_ms, expires)
@@ -264,7 +286,7 @@ block:
   doAssert x.ok, x.detail
   let xi = decodeInstruction(hexToBytes(parseJson(x.tx.payload)["op"].getStr()))
   doAssert xi.kind == ikExecuteQueued and xi.atMs == executeQueuedAtMs(priv.now) and xi.atMs >= pq.atMs + lockMs
-echo "6. a private Queue's at_ms leaves its proof time (a whole minute, pessimistic, refused up front when the lock no longer fits) OK"
+echo "6. a private Queue's at_ms leaves its proof time, and its lock leaves the ExecuteQueued's (a whole minute, pessimistic, refused up front when either no longer fits) OK"
 
 # ── 7. what the room's submit and final events name (exo-421c) ─────────────────
 block:
@@ -280,5 +302,72 @@ block:
   doAssert submitEvent("0x01", chainRef = priv.roomRefOf(TxRef(chain: Chain, id: tx))).value == "1"
   doAssert finalEvent("0x01", chainRef = priv.roomRefOf(TxRef(chain: Chain, id: tx))).value == "1"
 echo "7. a private multisig's room events name no transaction; a public one's name its hash OK"
+
+# ── 8. a private Execute and a private Spend leave time to prove them (exo-30b) ──
+block:
+  # Execute (no time lock): it must land before the proposal expires, and is proved first
+  var open = st
+  open.config.timelockMs = 0
+  let effect = effectFromJson(lezMsigEffect(p))
+  let contributions = @[approval(0, p), approval(1, p)]
+  proc exec(c: MsigChain): Assembled =
+    LezMsigSettlement(settlementFor(drv, c, Account(chain: Chain, form: afPublic, id: ""))).assemble(drv, effect, contributions)
+  let late = p.expiresMs - proveBudgetMs(2) + Minute
+  let r1 = exec(FakePriv(chain: Chain, program: program, state: open, now: late, noteN: -1, feeNoteN: -1))
+  doAssert not r1.ok and "sooner than proving it may take" in r1.detail, r1.detail
+  doAssert exec(FakeChain(chain: Chain, program: program, state: open, now: late)).ok, "public: sent at once, no proof"
+  let r2 = exec(FakePriv(chain: Chain, program: program, state: open, now: p.expiresMs - proveBudgetMs(2) - Minute,
+                         noteN: -1, feeNoteN: -1))
+  doAssert r2.ok and parseJson(r2.tx.payload)["msig"].getStr() == $ikExecute, r2.detail
+  # a rotation's execution proves the fee sweep first: its budget is larger
+  doAssert ProveSlowdown * ProveSweepMs > 0
+
+  # a queued action's ExecuteQueued, sent by hand: refused once proving it may outlast the expiry
+  var q = st
+  q.queue = @[MsigQueued(nonce: p.nonce, proposalId: proposalId(p), etaMs: now0, expiresMs: p.expiresMs)]
+  let r3 = exec(FakePriv(chain: Chain, program: program, state: q, now: p.expiresMs - proveBudgetMs(1) + Minute,
+                         noteN: -1, feeNoteN: -1))
+  doAssert not r3.ok and "proving its execution" in r3.detail, r3.detail
+  let r4 = exec(FakePriv(chain: Chain, program: program, state: q, now: p.expiresMs - proveBudgetMs(1) - Minute,
+                         noteN: -1, feeNoteN: -1))
+  doAssert r4.ok and parseJson(r4.tx.payload)["msig"].getStr() == $ikExecuteQueued, r4.detail
+
+  # Spend: it must land inside its period (and before its expiry), and a private one is proved first
+  let hour = 3_600_000'u64
+  proc spendSig(i: int, s: MsigSpend): SettleContribution =
+    var m: array[32, byte]
+    let sm = spendMsg(s)
+    for j in 0 ..< 32: m[j] = sm[j]
+    (contributor: ContributorPrefix & hexOf(keys[i]), bytes: contributionOf(keys[i], ks[i].lezMemberSign(label, m)))
+  proc spend(d: LezMsigDriver, c: MsigChain, s: MsigSpend): Assembled =
+    LezMsigSettlement(settlementFor(d, c, Account(chain: Chain, form: afPublic, id: ""))).assemble(
+      d, effectFromJson(lezMsigSpendEffect(s)), @[spendSig(1, s)])
+  let periodEnd = (now0 div hour + 1) * hour
+  let b1 = proveBudgetMs(1)
+  doAssert b1 > SpendMarginMs and b1 < hour - 10 * Minute
+  let tooLate = periodEnd - b1 + Minute     # more than the public two minutes left, less than the budget
+  let rs = spend(drv, FakePriv(chain: Chain, program: program, state: st, now: tooLate, noteN: -1, feeNoteN: -1), sp)
+  doAssert not rs.ok and "sooner than proving may take" in rs.detail, rs.detail
+  doAssert spend(drv, FakeChain(chain: Chain, program: program, state: st, now: tooLate), sp).ok,
+    "public: two minutes before the period ends is enough"
+  let inTime = periodEnd - b1 - Minute
+  doAssert inTime div hour == now0 div hour
+  let ok = spend(drv, FakePriv(chain: Chain, program: program, state: st, now: inTime, noteN: -1, feeNoteN: -1), sp)
+  doAssert ok.ok and parseJson(ok.tx.payload)["msig"].getStr() == $ikSpend, ok.detail
+  # a limit whose period is shorter than proving can take is never spendable privately
+  var short = config
+  short.limits = @[MsigLimit(id: 2, signers: @[keys[1]], threshold: 1, amount: 500.u128, periodMs: 10 * Minute)]
+  var acct2 = acct
+  acct2.config = short
+  let drv2 = newLezMsigDriver(acct2)
+  var st2 = st
+  st2.config = short
+  let sp2 = newMsigSpend(@[], drv2, st2, 2, fill(0x0e), 100.u128, now0 + 86_400_000)
+  let rshort = spend(drv2, FakePriv(chain: Chain, program: program, state: st2, now: now0 - now0 mod (10 * Minute),
+                                    noteN: -1, feeNoteN: -1), sp2)
+  doAssert not rshort.ok and "shorter than proving" in rshort.detail, rshort.detail
+  doAssert spend(drv2, FakeChain(chain: Chain, program: program, state: st2, now: now0 - now0 mod (10 * Minute)), sp2).ok,
+    "public: the same limit spends"
+echo "8. a private Execute, ExecuteQueued and Spend are refused up front when proving them may outlast their window OK"
 
 echo "lez_msig_defaults_test: all passed"

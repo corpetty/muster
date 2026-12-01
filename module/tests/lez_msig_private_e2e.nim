@@ -79,6 +79,10 @@ import ./probes/lez_funding
 let url = (if paramCount() >= 1: paramStr(1) else: "http://127.0.0.1:3040")
 const Chain = "lez:local"
 const PayerLabel = "lez-member/0"
+const ProposalTtlMs = 4'u64 * 3_600_000
+  ## settlement refuses a private action closer to its expiry than proving it may take: the budget
+  ## is pessimistic (a laptop, four deposits collected, a rotation's fee sweep; up to about 50 min,
+  ## settlement.proveBudgetMs), so a proposal here expires in four hours (exo-30b)
 let v04 = getEnv("MUSTER_LEZ_VERSION").startsWith("v0.4")
 let exe = getEnv("MUSTER_MSIG_EXEC", currentSourcePath.parentDir.parentDir.parentDir /
                  (if v04: "programs/lez-msig/lez04/target/release/msig_exec04" else: "programs/lez-msig/target/release/msig_exec"))
@@ -204,7 +208,7 @@ proc propose(i: int, action: MsigAction, payee: seq[byte] = @[]): string =
   inc seqNo
   chains[i].refresh(i)
   let p = newMsigProposal(sessions[i].roomEvents(), kss[i], drv, chains[i].readMsig(a).state, action,
-                          uint64(epochTime() * 1000) + 3_600_000)
+                          uint64(epochTime() * 1000) + ProposalTtlMs)
   let (id, approval) = liveMsigPropose(sessions[i], kss[i], roomDriverFor, policy, drv, p, int64(epochTime()), seqNo, bindCtx(),
                                        payee)
   doAssert approval.len > 0 and not approval.startsWith("refused"), "the proposer's own approval: " & approval
@@ -515,7 +519,7 @@ if v04:
     let drv13 = LezMsigDriver(driverFor13(0)(policy13))
     inc seqNo
     let rot = proposeRotation(r13.alice, aliceKs, driverFor13(0), policy13, drv13, st13,
-                              rotationChanges(@[config13.members[2].key]), uint64(epochTime() * 1000) + 3_600_000,
+                              rotationChanges(@[config13.members[2].key]), uint64(epochTime() * 1000) + ProposalTtlMs,
                               int64(epochTime()), seqNo, bindCtx(),
                               proc(g, c: seq[byte]): seq[byte] = old[0].deriveWith(g, c))
     poll13()
@@ -609,7 +613,7 @@ if v04:
     doAssert dSucc.account.lineage == @[hexToBytes(ck13)], "the successor carries the old create key"
     inc seqNo
     let pSucc = newMsigProposal(r13.bob.roomEvents(), bobKs, dSucc, succ[1].readMsig(@[]).state,
-                                MsigAction(kind: akTransfer, to: recipient, amount: 1200.u128), uint64(epochTime() * 1000) + 3_600_000)
+                                MsigAction(kind: akTransfer, to: recipient, amount: 1200.u128), uint64(epochTime() * 1000) + ProposalTtlMs)
     let (paySucc, _) = liveMsigPropose(r13.bob, bobKs, driverFor13(1), policySucc, dSucc, pSucc, int64(epochTime()), seqNo, bindCtx())
     poll13()
     doAssert liveContribute(r13.alice, aliceKs, driverFor13(0), paySucc, "", "", bindCtx(), uint64(epochTime())) == "executable"
@@ -706,7 +710,7 @@ if v04:
       inc seqNo
       let lockP = newMsigProposal(r13.alice.roomEvents(), aliceKs, dSucc, succ[0].readMsig(@[]).state,
                                   MsigAction(kind: akConfig, changes: @[MsigChange(kind: ccSetTimelock, timelockMs: 60_000)]),
-                                  uint64(epochTime() * 1000) + 3_600_000)
+                                  uint64(epochTime() * 1000) + ProposalTtlMs)
       let (lockId, _) = liveMsigPropose(r13.alice, aliceKs, driverFor13(0), policySucc, dSucc, lockP, int64(epochTime()), seqNo, bindCtx())
       poll13()
       doAssert liveContribute(r13.bob, bobKs, driverFor13(1), lockId, "", "", bindCtx(), uint64(epochTime())) == "executable"
@@ -723,7 +727,7 @@ if v04:
     inc seqNo
     let dS2 = LezMsigDriver(driverFor13(0)(policySucc))
     let rot14 = proposeRotation(r13.alice, aliceKs, driverFor13(0), policySucc, dS2, stS, rotationChanges(@[bobKey], k14),
-                                uint64(epochTime() * 1000) + 3_600_000, int64(epochTime()), seqNo, bindCtx(),
+                                uint64(epochTime() * 1000) + ProposalTtlMs, int64(epochTime()), seqNo, bindCtx(),
                                 proc(g, c: seq[byte]): seq[byte] = succ[0].deriveWith(g, c))
     poll13()
     doAssert liveContribute(r13.bob, bobKs, driverFor13(1), rot14.intentId, "", "", bindCtx(), uint64(epochTime())) == "executable",

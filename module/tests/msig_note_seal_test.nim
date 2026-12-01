@@ -10,7 +10,13 @@
 ##   3. what is sealed is one size whatever the note: the largest state the program allows fits
 ##      it, and a note too large for it is padded to the next multiple, never cut;
 ##   4. every note and fee-note frame on the topic is one length, whatever the note, its number,
-##      its kind or who sent it, and the frames still open; other frames are not padded.
+##      its kind or who sent it, and the frames still open; other frames are not padded;
+##   5. a member added later gets the newest note with its hash and deposits' cursor, and the fee
+##      account's newest note (sealLatestNotesTo, what the add's proposer's client seals);
+##   6. a client from before reads the new form as nothing, never as a note: it skips the event
+##      (the seal is under "box", which its read does not open) and keeps the newest old-form note;
+##   7. a note frame stays the class size with more concurrent heads than a new event names
+##      (`after` holds at most log.MaxHeads), even carrying the largest state.
 ## Needs libsodium + the secp closure.
 
 import std/[json, options, sequtils, strutils]
@@ -171,5 +177,61 @@ block:
   let fa = latestNote(evs(0), aliceKs, r.topic, ck, kind = "feenote")
   doAssert fa.n == 12345
 echo "4. every note and fee-note frame is one length (", NoteFrameBytes, " B inside the seal), whatever it carries, and opens OK"
+
+# ── 5. a member added later gets the note, its cursor and the fee note ─────────
+block:
+  doAssert not latestNote(evs(2), room3CarolKs, r.topic, ck, ids[0 .. 1]).found
+  let (gotNote, gotFee) = r.alice.sealLatestNotesTo(evs(0), aliceKs, r.topic, ck, ids[0 .. 1], ids[2])
+  doAssert gotNote and gotFee
+  let a = latestNote(evs(0), aliceKs, r.topic, ck, ids[0 .. 1])
+  let cn = latestNote(evs(2), room3CarolKs, r.topic, ck, ids[0 .. 1])
+  doAssert cn.found and cn.n == a.n and cn.note == a.note and cn.hash == a.hash, "the newest note and its hash"
+  doAssert cn.cursor == cursor and cn.cursor == a.cursor, "and its deposits' cursor: " & cn.cursor
+  let cf = latestNote(evs(2), room3CarolKs, r.topic, ck, ids[0 .. 1], kind = "feenote")
+  doAssert cf.found and cf.n == 12345 and cf.note == small, "and the fee account's newest note"
+echo "5. a member added later gets the newest note, its hash, its cursor and the fee note OK"
+
+# ── 6. a client from before skips the new form; it never misreads it ──────────
+block:
+  proc unhexOld(h: string): seq[byte] =
+    for i in 0 ..< h.len div 2: result.add byte(parseHexInt(h[2*i .. 2*i+1]))
+  proc oldLatestNote(events: seq[Event], ks: Keystore, kind = "note"): tuple[found: bool, n: int, note: seq[byte], hash: string] =
+    ## msig_room.latestNote as 0.5.0 shipped it (61acb683): "sealed" opened as the note itself
+    let me = hx(ks.encIdentity().toBytes())
+    result.n = -1
+    for e in events:
+      let p = e.key.split('/')
+      if p.len != 5 or p[0] != "lmsig" or p[1] != ck or p[2] != kind or p[4] != me: continue
+      try:
+        let n = parseInt(p[3])
+        if n <= result.n: continue
+        let j = parseJson(e.value)
+        if j{"author"}.getStr().toLowerAscii() notin ids[0 .. 1]: continue
+        let note = ks.sealOpen(unhexOld(j{"sealed"}.getStr()))
+        result = (true, n, note, j{"hash"}.getStr())
+      except CatchableError: discard
+  # Bob holds new-form notes up to 6 and one old-form note, 4: the old read keeps the old one
+  let ob = oldLatestNote(evs(1), bobKs)
+  doAssert ob.found and ob.n == 4 and ob.hash == "0xold" and noteBalance(decodeNote(ob.note)) == 4000.u128,
+    "the old read skips every new-form note: " & $ob.n
+  # Carol holds only new-form notes and fee notes: the old read finds none, never a padded seal
+  doAssert not oldLatestNote(evs(2), room3CarolKs).found
+  doAssert not oldLatestNote(evs(2), room3CarolKs, "feenote").found
+  for e in evs(1).filterIt(it.key.startsWith("lmsig/" & ck & "/note/6/")):
+    doAssert not parseJson(e.value).hasKey("sealed"), "nothing under the name the old read opens"
+echo "6. a client from before reads the new form as nothing and keeps its newest old-form note; it never takes a padded seal for a note OK"
+
+# ── 7. one size with many concurrent heads ─────────────────────────────────────
+block:
+  # twenty events Bob holds that nothing names: more heads than a new event's `after` takes
+  for i in 0 ..< 20: r.bob.log.ingest(Event(key: "concurrent/" & $i, value: $i))
+  doAssert r.bob.log.heads().len == MaxHeads, "after takes at most MaxHeads: " & $r.bob.log.heads().len
+  let size0 = newLocalTransport(r.net).storeQuery(r.topic).mapIt(it.payload).filterIt(it.len > NoteFrameBytes)[0].len
+  let big = noteOf(encodeMsigState(largestState()))
+  r.bob.publishNote(bobKs, c, 99_999_999, big, "0x" & "cd".repeat(32), cursor = cursor & cursor)
+  let padded = newLocalTransport(r.net).storeQuery(r.topic).mapIt(it.payload).filterIt(it.len > NoteFrameBytes).mapIt(it.len)
+  doAssert padded.allIt(it == size0), "the largest note with the most heads is still the class size: " & $padded.deduplicate()
+  doAssert latestNote(evs(0), aliceKs, r.topic, ck).n == 99_999_999
+echo "7. a note frame stays one size with more concurrent heads than `after` takes, carrying the largest state OK"
 
 echo "msig_note_seal_test: all OK"

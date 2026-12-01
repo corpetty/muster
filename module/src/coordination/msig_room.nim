@@ -366,7 +366,13 @@ proc liveMsigSpend*(s: CoordinationSession, ks: Keystore, driverFor: DriverFor, 
 ## the note is not sealed to learns neither which transactions on chain are the multisig's nor
 ## how large its state is, and every note frame is one size to the store node (session.nim,
 ## framePadOf). Before it (no "v"), the hash and the cursor rode in clear beside a seal of the
-## note alone. The room log is append-only, so `latestNote` reads both forms.
+## note alone, under "sealed". The room log is append-only, so `latestNote` reads both forms.
+##
+## The new form's seal is under "box", never "sealed": a client from before reads "sealed" as
+## the raw note, and would take the padded seal for one and prove over it. Under another name its
+## read finds nothing to open and skips the event, so it never misreads a note; it reads only the
+## old-form ones, and falls behind. Every member of a private multisig must therefore run this
+## form or later (lez-msig.md §8; the room has no per-feature version gate, signed-room-wire.md).
 
 proc ceremonyOf*(events: seq[Event], room, createKey: string): Option[MsigCeremony] =
   for c in ceremonies(events, room):
@@ -445,7 +451,7 @@ proc sealNoteTo*(s: CoordinationSession, ks: Keystore, createKey: string, n: int
   ## Seal the note, with the transaction's hash and the deposits' cursor, to `who` alone: nothing
   ## about it is in clear in the room but its number and who sent it (exo-421c).
   let v = %*{"author": memberId(ks), "v": NoteForm,
-             "sealed": hx(sealTo(encIdentityFromBytes(unhx(who)).x, notePlain(note, hash, cursor)))}
+             "box": hx(sealTo(encIdentityFromBytes(unhx(who)).x, notePlain(note, hash, cursor)))}
   s.publishAuthored(ks, Event(key: "lmsig/" & createKey.toLowerAscii() & "/" & kind & "/" & $n & "/" & who.toLowerAscii(),
                               value: $v))
 
@@ -477,11 +483,24 @@ proc latestNote*(events: seq[Event], ks: Keystore, room, createKey: string,
       let j = parseJson(e.value)
       let author = j{"author"}.getStr().toLowerAscii()
       if author notin (if authors.len > 0: authors else: c.get.members): continue
-      let opened = ks.sealOpen(unhx(j{"sealed"}.getStr()))
-      if j{"v"}.getInt(1) >= NoteForm:
-        let o = openNotePlain(opened)
+      if j.hasKey("box"):
+        let o = openNotePlain(ks.sealOpen(unhx(j{"box"}.getStr())))
         result = (true, n, o.note, o.hash, o.cursor)
       else:
         # before exo-421c: the hash and cursor in clear, the note sealed alone
-        result = (true, n, opened, j{"hash"}.getStr(), j{"cursor"}.getStr())
+        result = (true, n, ks.sealOpen(unhx(j{"sealed"}.getStr())), j{"hash"}.getStr(), j{"cursor"}.getStr())
     except CatchableError: discard
+
+proc sealLatestNotesTo*(s: CoordinationSession, events: seq[Event], ks: Keystore, room, createKey: string,
+                        authors: seq[string], who: string): tuple[note, fee: bool] =
+  ## Seal this member's newest note of the multisig to `who`, a member added later: the note
+  ## with its hash and its deposits' cursor, and on v0.4 the fee account's newest note too, so they
+  ## can propose, collect deposits and pay the group fee from the next transaction (exo-0d3.13).
+  let ln = latestNote(events, ks, room, createKey, authors)
+  if ln.found:
+    s.sealNoteTo(ks, createKey, ln.n, ln.note, ln.hash, who, cursor = ln.cursor)
+    result.note = true
+  let fn = latestNote(events, ks, room, createKey, authors, kind = "feenote")
+  if fn.found:
+    s.sealNoteTo(ks, createKey, fn.n, fn.note, fn.hash, who, kind = "feenote")
+    result.fee = true
