@@ -183,9 +183,10 @@ muster-v0.4.0 also carries a copy of risc0's recursion circuit, which the prover
   - the fee account's balance, and a private Call from the room (#404);
   - the IDL through SPEL `refactor/lez-v0.4.x`, checked in CI, and CI on a LEZ v0.4 zone (#405);
   - private by default, and validity windows rounded to the minute (#407);
-  - `docs/design/lez-msig-guarantees.md`: who sees what, the cross-layer correlations, the requirement-to-test map (#402).
+  - `docs/design/lez-msig-guarantees.md`: who sees what, the cross-layer correlations, the requirement-to-test map (#402);
+  - D19 from the room (#409): removing a member from a private v0.4 multisig rotates it; the prover (`lez_msig_v04_module` 0.2.1) embeds both guests and picks by the image the zone names (D20).
 - **Left**, per the proposal:
-  - D19 from the room, then deploying its program (exo-3dc);
+  - deploying D19's program on the devnet and benchmarking it (exo-3dc; the devnet funder holds no LEZ);
   - the module and CLI for both lines (M2);
   - the target registry, disclosure tiers, mini-app view, README and designs (M3);
   - the full chat binding (M4);

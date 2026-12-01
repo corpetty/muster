@@ -1,6 +1,6 @@
 # RFP-005: progress against the accepted proposal
 
-*Updated 2026-11-27. Owner: Corey Petty. Epic exo-0d3; this document is exo-0d3.19.*
+*Updated 2026-12-01. Owner: Corey Petty. Epic exo-0d3; this document is exo-0d3.19.*
 
 **The reference is the accepted proposal,** [logos-co/rfp#299](https://github.com/logos-co/rfp/issues/299)
 (accepted 2026-11-26; copied in [`RFP-005-lez-msig.md`](RFP-005-lez-msig.md)). It fixes the scope
@@ -24,7 +24,7 @@ The R&D Program team reviews the program before the external audit.
 
 | Milestone | Built | Left | Issues |
 |---|---|---|---|
-| M1 The multisig on LEZ 0.4 | Most of it: both postures on the 0.4 devnet with real proving, from Muster's UI; a private Call from the room; the fee balance; private by default; windows to the minute; rotation on removal in the program (D19) | D19 from the room, and deploying its program; a laptop benchmark; the dogfood journey | exo-3dc, exo-0d3.15, exo-d4b, exo-30b |
+| M1 The multisig on LEZ 0.4 | Most of it: both postures on the 0.4 devnet with real proving, from Muster's UI; a private Call from the room; the fee balance; private by default; windows to the minute; rotation on removal (D19), in the program and from the room | Deploying D19's program on the devnet and benchmarking it (waiting on devnet LEZ); a laptop benchmark; the dogfood journey | exo-3dc, exo-0d3.15, exo-d4b, exo-30b |
 | M2 The program stands alone | The signing spec; key-free public-posture operations in the module and CLI | The full module API for both postures, a CLI over `logoscore`, the integration guide, Ed25519 members if needed | exo-dbd3, exo-c3b, exo-0d3.20 |
 | M3 Decode, disclose, document | Decode-before-sign for the multisig's own actions; the guarantees page (U.5, Privacy 3, S.7) | The registry and arbitrary targets, the disclosure tiers, the mini-app view, the README and designs, a pilot | exo-ac1, exo-4cd4, exo-93b, exo-421c |
 | M4 The chat binding and the IDL | Deliberation in a `chat_module` group that follows the members; the IDL through SPEL; CI on a 0.4 zone | The full binding | exo-13f |
@@ -78,19 +78,19 @@ is the security release that followed an outside review of 0.4.0.
   - peak memory is about 9.6 GB.
 
 **Left.**
-- **D19 from the room** (exo-3dc). The program side is built (#403, `docs/design/lez-msig.md`
-  "D19 in detail"): the approval that removes a member, in one transaction, retires the vault,
-  hands its configuration to a successor at a new PDA from a new group secret, and moves the
-  balance there; a retired vault forwards late deposits; the fee account moves in the transaction
-  before. Left:
-  - Muster's Nim port of `Rotate` and `Sweep`, held to `v04-rotation.json`;
-  - proposing a rotation (a fresh create key and group secret, sealed to the remaining members
-    only), approving it (each approver re-derives the successor), and the prover's rotate and
-    sweep modes;
-  - after a rotation: sealing the successor's notes, moving the room's keys, re-keying the removed
-    member out, and sweeping late deposits;
-  - deploying the new program (`lez04/artifacts/msig-next.bin`) locally, then on the devnet, and a
-    real-proving benchmark of the rotation.
+- **D19 on the devnet** (exo-3dc). Rotation is built in the program (#403) and from the room
+  (#409, `docs/design/lez-msig.md` §8 "Rotation from the room", D20): removing a member proposes a
+  rotation, the new group secret goes only to those who stay, each of whom re-derives the
+  successor before signing; one transaction retires the vault and moves its configuration and
+  balance; the removed member is re-keyed out; late deposits are swept forward. `lez_msig_private_e2e`
+  §13–§14 run it on a local v0.4 zone, in CI. Left:
+  - deploying `lez04/artifacts/msig-next.bin` immutable on the devnet, making it the default
+    program, releasing `lez_msig_v04_module` 0.2.1, and pointing `lez-msig-program` at it;
+  - a real-proving benchmark of the fee sweep, the rotation and a sweep;
+  - **waiting on funds:** the devnet funder (`Public/A7D1JP1LZv9WnCuSZ5y89by5BvgbWJ7m4gUPzVM7KWDZ`)
+    holds 0 LEZ as of 2026-12-01; about 150M covers the deploy and the benchmark.
+- Existing devnet multisigs stay on the old program and move by D11's migration, which has no
+  room flow.
 - A private Queue's slack is shorter than its proof (exo-30b).
 - A laptop-class benchmark (exo-0d3.15).
 - **Acceptance:** the dogfood journey in Basecamp (exo-d4b). A 2-of-3 private multisig on the

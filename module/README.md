@@ -159,4 +159,4 @@ tests/          unit tests · run-suite.sh (all of them, one command) · vectors
 - Invariant tests are append-only. Extend, don't weaken.
 - The module imports nothing from `../ui/`; it reaches other modules only through logos-core.
 
-<!-- rot-check: current-phase=CLAUDE.md sha256=ee16ffa976d6fbe6bc9ee72109108b428a986de0cbdff6357056abf3ab8bf568 -->
+<!-- rot-check: current-phase=CLAUDE.md sha256=1836eb670c98de1e567ddbf049ace32564b6953e2cd7a9e343996a493d1a564f -->
