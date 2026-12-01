@@ -408,11 +408,63 @@ type LezMsigSettlement* = ref object of Settlement
   spend: MsigSpend          ## for a spend under a limit (exo-0d3.12)
   driver: LezMsigDriver
   etaMs, expiresMs: uint64
-  queueSlackMs*: uint64     ## how late a Queue may land; 0 = QueueSlackMs
+  queueSlackMs*: uint64     ## how late a Queue may land; 0 = the posture's (queueSlackFor)
   queuedRef: string         ## the ExecuteQueued this settlement sent itself, once the lock ended
 
-const QueueSlackMs = 120_000'u64   ## a Queue claims to land within two minutes (then to the minute)
-const SpendMarginMs* = 120_000'u64 ## a Spend is not sent this close to the end of its period
+# ── how late a Queue may land (§5; exo-30b) ───────────────────────────────────
+# A Queue's at_ms is the LATEST it may land: the program counts the ETA from it, and the plan
+# binds the window [—, at_ms] (msig_core `claims`). The instruction is the proof's input, so a
+# private Queue's at_ms is fixed before proving and the proof commits to it: it cannot be chosen
+# once the proof is done. So the slack covers everything between now and landing.
+const QueueSlackMs* = 120_000'u64
+  ## public: the member's own transaction, sent at once; two minutes covers the send and a block
+const ProveBaseMs* = 186_000'u64
+  ## private: a v0.4 proof's fixed part and each approval's. BENCHMARKS.md (2026-11-20, an idle
+const ProvePerApprovalMs* = 11_500'u64
+  ## 64-core EPYC) fits 182 s + 11.5 s · M; 186 s puts every measured payment under the line
+  ## (195.1, 209.4, 234.8 and 297.6 s at M = 1, 3, 5, 10). v0.3's 111 s + 12.0 s · M is below it
+const ProveSlowdown* = 4'u64
+  ## that machine against the member's: a laptop has a fraction of its cores, and there is no
+  ## laptop figure yet (exo-0d3.15), so four times the measured time
+const ProvePerDepositMs* = 95_000'u64
+  ## each deposit from outside the group a v0.4 transaction collects (its cursor, up to
+  ## MaxCollect): a claim is one more private action in the proof. Not measured on its own; the
+  ## nearest measured private action is the fee account's witness, about 95 s (BENCHMARKS.md:
+  ## a deposit with it 169 s, a top-up without it 75 s)
+const ProveSweepMs* = 75_000'u64
+  ## a rotation (D19) proves the old fee account's sweep first, in a transaction of its own: a
+  ## private account alone, like a fee top-up, measured at 75.0 s (BENCHMARKS.md, v0.4)
+const MaxCollect* = 4
+  ## the most deposits one transaction collects (lez04 exec.rs MAX_COLLECT). How many are waiting
+  ## is not known before proving, so a v0.4 multisig (one with a deposits' cursor) counts all four
+const ProveMarginMs* = 300_000'u64
+  ## and five minutes for the rest: the prover's reads (the notes' membership proofs, the
+  ## program's header, getFeeState), the send, and the block that includes it. The prover runs one
+  ## proof at a time and refuses another ("busy") rather than queue it, so a proof starts when it
+  ## is sent or not at all: nothing waits ahead of it
+const SpendMarginMs* = 120_000'u64 ## a public Spend is not sent this close to the end of its period
+
+proc proveBudgetMs*(approvals: int, deposits = 0): uint64 =
+  ## How long a private transaction carrying `approvals` signatures and collecting `deposits` may
+  ## take from now until it lands: the estimated proof, four times over, plus the margin.
+  ## 3 approvals: about 19.7 min, 45 min collecting four deposits; 32 approvals: about 41.9 min.
+  ProveSlowdown * (ProveBaseMs + ProvePerApprovalMs * uint64(max(approvals, 0)) +
+                   ProvePerDepositMs * uint64(max(deposits, 0))) + ProveMarginMs
+
+proc queueSlackFor*(private: bool, approvals: int, deposits = 0): uint64 =
+  ## A Queue's slack by posture: a public one is sent at once; a private one is proved first.
+  ## The cost is a later ETA (it counts from at_ms), never an early one.
+  if private: proveBudgetMs(approvals, deposits) else: QueueSlackMs
+
+proc depositsOf(c: MsigChain): int =
+  ## The deposits a private transaction may collect: on v0.4 (a deposits' cursor), all four.
+  if c of MsigPrivate and MsigPrivate(c).inboundCursor.len > 0: MaxCollect else: 0
+
+proc privateBudgetMs(c: MsigChain, approvals: int, rotate = false): uint64 =
+  ## The proving budget for this chain seam: 0 for a public multisig, which proves nothing. An
+  ## execution of a rotation proves the fee sweep before it.
+  if not (c of MsigPrivate): return 0
+  proveBudgetMs(approvals, c.depositsOf()) + (if rotate: ProveSlowdown * ProveSweepMs else: 0)
 
 proc msigChainOf(s: LezMsigSettlement): MsigChain =
   if s.adapter of MsigChain: MsigChain(s.adapter) else: nil
@@ -463,9 +515,23 @@ proc assembleSpend(s: LezMsigSettlement, c: MsigChain, d: LezMsigDriver, effect:
     return Assembled(ok: false, error: "not-settleable", detail: "expired: the spend expired at " & isoMs(sp.expiresMs))
   let periodMs = l.get.periodMs
   let period = now div periodMs
-  if (period + 1) * periodMs - now < SpendMarginMs:
+  # a private Spend is proved before it is sent: it must still land inside its window
+  # [p·period, min((p+1)·period, expires)) once proved (exo-30b)
+  let budget = c.privateBudgetMs(min(contributions.len, l.get.signers.len))
+  let margin = max(SpendMarginMs, budget)
+  if budget > 0 and periodMs <= margin:
     return Assembled(ok: false, error: "not-settleable",
-                     detail: "the limit's period ends at " & isoMs((period + 1) * periodMs) & ": send it once the next one begins")
+      detail: "the limit's period (" & $(periodMs div 1000) & " s) is shorter than proving a private spend may take (" &
+              $(budget div 60_000) & " min): no spend under it can be proved and land inside one period")
+  if (period + 1) * periodMs - now < margin:
+    return Assembled(ok: false, error: "not-settleable",
+                     detail: "the limit's period ends at " & isoMs((period + 1) * periodMs) &
+                             (if budget > 0: ", sooner than proving may take (" & $(budget div 60_000) & " min)" else: "") &
+                             ": send it once the next one begins")
+  if budget > 0 and sp.expiresMs - now < budget:
+    return Assembled(ok: false, error: "not-settleable",
+      detail: "the spend expires at " & isoMs(sp.expiresMs) & ", sooner than proving it may take (" &
+              $(budget div 60_000) & " min): it would land too late")
   var used = 0.u128
   for u in st.usage:
     if u.id == sp.limit and u.period == period: used = u.used
@@ -536,6 +602,12 @@ method assemble*(s: LezMsigSettlement, drv: Driver, effect: Effect,
                        detail: "queued: its time lock ends at " & isoMs(q.etaMs) & "; it executes from the next whole minute")
     if now >= q.expiresMs:
       return Assembled(ok: false, error: "not-settleable", detail: "expired: the proposal expired at " & isoMs(q.expiresMs))
+    # a private ExecuteQueued is proved first; it carries no approvals, at most the executor's
+    let xb = c.privateBudgetMs(1, p.action.kind == akRotate)
+    if xb > 0 and q.expiresMs - now < xb:
+      return Assembled(ok: false, error: "not-settleable",
+        detail: "the proposal expires at " & isoMs(q.expiresMs) & ", sooner than proving its execution may take (" &
+                $(xb div 60_000) & " min): it would land too late")
     ins = MsigInstruction(kind: ikExecuteQueued, proposal: p, atMs: executeQueuedAtMs(now))
   else:
     if p.epoch != st.epoch:
@@ -569,12 +641,31 @@ method assemble*(s: LezMsigSettlement, drv: Driver, effect: Effect,
     if st.config.timelockMs > 0 and p.action.kind != akCancel:
       # the latest it may land, to the minute (§5, exo-a99); the ETA counts from it, and
       # ExecuteQueued goes at a whole minute at or after the ETA, before the expiry
-      let at = queueAtMs(now, if s.queueSlackMs > 0: s.queueSlackMs else: QueueSlackMs)
-      if ceilMinute(at + st.config.timelockMs) >= p.expiresMs:
+      # a private Queue is proved first, which takes minutes: its slack covers the proof (exo-30b)
+      let at = queueAtMs(now, if s.queueSlackMs > 0: s.queueSlackMs
+                              else: queueSlackFor(c of MsigPrivate, approvals.len, c.depositsOf()))
+      let ready = ceilMinute(at + st.config.timelockMs)   # the first minute ExecuteQueued may go
+      if ready >= p.expiresMs:
         return Assembled(ok: false, error: "not-settleable",
-          detail: "the time lock (" & $(st.config.timelockMs div 1000) & " s) would end after the proposal expires")
+          detail: "the time lock (" & $(st.config.timelockMs div 1000) & " s), counted from " & isoMs(at) &
+                  ", the latest the Queue may land" & (if c of MsigPrivate: " once proved" else: "") &
+                  ", would end after the proposal expires")
+      # and a private ExecuteQueued is proved too, from that minute: it must still land before
+      # the expiry. It carries no approvals, at most the executor's signature
+      let xb = c.privateBudgetMs(1, p.action.kind == akRotate)
+      if xb > 0 and p.expiresMs - ready < xb:
+        return Assembled(ok: false, error: "not-settleable",
+          detail: "the time lock (" & $(st.config.timelockMs div 1000) & " s) ends at " & isoMs(ready) &
+                  ", too close to the proposal's expiry (" & isoMs(p.expiresMs) & ") to prove its execution (" &
+                  $(xb div 60_000) & " min) before it")
       ins = MsigInstruction(kind: ikQueue, proposal: p, approvals: approvals, atMs: at)
     else:
+      # a private Execute is proved before it is sent: it must land before the expiry (exo-30b)
+      let eb = c.privateBudgetMs(approvals.len, p.action.kind == akRotate)
+      if eb > 0 and p.expiresMs - now < eb:
+        return Assembled(ok: false, error: "not-settleable",
+          detail: "the proposal expires at " & isoMs(p.expiresMs) & ", sooner than proving it may take (" &
+                  $(eb div 60_000) & " min): it would land too late")
       ins = MsigInstruction(kind: ikExecute, proposal: p, approvals: approvals)
   let ex = c.myExecutor(d, p)
   if not ex.ok: return Assembled(ok: false, error: "not-settleable", have: have, need: need, detail: ex.why)
@@ -697,6 +788,15 @@ proc chainRefOf*(s: LezMsigSettlement, r: TxRef): string =
   let c = s.msigChainOf()
   if c != nil and c of MsigPrivate and r.id.startsWith("job:"): MsigPrivate(c).txHashOf(r.id)
   else: r.id
+
+proc roomRefOf*(s: LezMsigSettlement, r: TxRef): string =
+  ## What the room's submit and final events say the settlement is looked up by. A public
+  ## multisig's transaction names the multisig on chain anyway: its hash. A private one's says
+  ## nothing in clear (exo-421c): the room holds members outside the multisig, and its hash is
+  ## what would let them find the multisig's transactions on chain. Its members read it from the
+  ## note sealed to each of them (msig_room.latestNote); the room's events carry "".
+  let c = s.msigChainOf()
+  if c != nil and c of MsigPrivate: "" else: s.chainRefOf(r)
 
 method watchDeadlineS*(s: LezMsigSettlement): float =
   ## Until the proposal expires: a queued action may wait out its whole lock.

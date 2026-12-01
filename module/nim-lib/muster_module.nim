@@ -1374,8 +1374,8 @@ proc lezPump() =
       of lpSettle:
         let f = p.settle.watch(p.txRef)
         # through the platform the room hears of it only once the sender broadcast: the
-        # hash, never the marker (exo-d4d.5)
-        let chainRef = (if p.settle of LezMsigSettlement: LezMsigSettlement(p.settle).chainRefOf(p.txRef)
+        # hash, never the marker (exo-d4d.5); of a private lez-msig's, nothing (exo-421c)
+        let chainRef = (if p.settle of LezMsigSettlement: LezMsigSettlement(p.settle).roomRefOf(p.txRef)
                         else: resolvedRef(p.txRef))
         if not p.submitted and chainRef.len > 0:
           p.session.publish(submitEvent(p.intentId, chainRef = chainRef))
@@ -4203,7 +4203,8 @@ proc msigRotated(ck: string, n: int, retired: seq[byte], feeN: int, feeNote: seq
   for r in rotationRecords(evs):
     if r.parent == ck.toLowerAscii() and r.successor == msigbytes.hexOf(rt.get.successor): rec = some(r)
   if rec.isNone: raise newException(ValueError, "no record of the successor " & msigbytes.hexOf(rt.get.successor))
-  gSession.publishRetired(ks, rec.get, n, retired, feeN, feeNote, hash)
+  # with the deposits' cursor, so whichever member who stayed sweeps late deposits starts there
+  gSession.publishRetired(ks, rec.get, n, retired, feeN, feeNote, hash, cursor = gMsigPriv[ck].inboundCursor)
   # the successor is disclosed by msigTick, from the room, by any member who stayed
 
 var gMsigSweepAt = initTable[string, float]()   ## retired create key → when this client last tried a sweep
@@ -4361,10 +4362,10 @@ proc msigTick() =
       let now = memberIdsNow(evs, gSession.topic, a)
       let gms = groupSecretOf(evs, ks, gSession.topic, ck, now)
       if gms.isNone: continue
-      let ln = latestNote(evs, ks, gSession.topic, ck, now)
       for who in due:
         gSession.sealGroupSecretTo(ks, ck, gms.get, who)
-        if ln.found: gSession.sealNoteTo(ks, ck, ln.n, ln.note, ln.hash, who)
+        # the newest note with its deposits' cursor, and the fee account's newest note (v0.4)
+        discard gSession.sealLatestNotesTo(evs, ks, gSession.topic, ck, now, who)
         echo "[muster] sealed private lez-msig ", ck[0 ..< 8], "'s group secret to added member ", who[0 ..< 12], "…"
     except CatchableError: discard
   # D19: a rotated multisig's successor, disclosed once its first note is in the room, by any
@@ -5039,12 +5040,15 @@ proc musterCoordinateSubmit(intentId: string): string =
     return $(%*{"id": intentId, "state": intentState(gSession.roomEvents(), driverFor, intentId),
                 "onchain": "awaiting-approval", "relayer": tx.frm.id,
                 "detail": "approve it in the Logos Signer"})
-  gSession.publish(submitEvent(intentId, chainRef = txRef.id))
+  # a private lez-msig's room events name no transaction: its hash would let room members
+  # outside the multisig find the multisig on chain (exo-421c); its members read it sealed
+  let roomRef = (if st of LezMsigSettlement: LezMsigSettlement(st).roomRefOf(txRef) else: txRef.id)
+  gSession.publish(submitEvent(intentId, chainRef = roomRef))
   # Observe finality from the chain (never asserted), within SubmitWatchS of wall clock and
   # one read's budget (exo-14f): a slow, unreachable or hung node reports "pending" rather
   # than holding the module thread.
   let fin = st.watchWithin(txRef, SubmitWatchS)
-  if fin.status == fsFinal: gSession.publish(finalEvent(intentId, chainRef = txRef.id))
+  if fin.status == fsFinal: gSession.publish(finalEvent(intentId, chainRef = roomRef))
   elif fin.status == fsPending:
     # Not final within ~4s (a block to come: a LEZ Execute, a Bitcoin confirmation, a slow
     # EVM node): the pump keeps watching and publishes final when the chain says so (exo-59c;

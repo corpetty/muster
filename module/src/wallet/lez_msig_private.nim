@@ -354,7 +354,7 @@ method included*(c: MsigPrivate, hash: string): bool =
       if nx.onNote != nil: nx.onNote(nx.noteN, j.succPost, j.txHash)
       nx.learnFee(nx.feeNoteN + 1, j.feePost)
       if nx.onFeeNote != nil: nx.onFeeNote(nx.feeNoteN, j.feePost, j.txHash)
-      c.learn(j.n, j.post)
+      c.learn(j.n, j.post, j.cursor)
       if j.oldFeePost.len > 0: c.learnFee(j.feeN, j.oldFeePost)
       if c.onRetired != nil: c.onRetired(j.n, j.post, (if j.oldFeePost.len > 0: j.feeN else: -1), j.oldFeePost, j.txHash)
       return true

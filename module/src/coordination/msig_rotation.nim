@@ -194,12 +194,13 @@ proc successorDisclosure*(a: LezMsigAccount, label = ""): RoomAccount =
               config: configJsonOf(a))
 
 proc publishRetired*(s: CoordinationSession, ks: Keystore, rot: MsigRotation, n: int, retired: seq[byte],
-                     feeN: int, feeNote: seq[byte], hash: string) =
+                     feeN: int, feeNote: seq[byte], hash: string, cursor = "") =
   ## Once the rotation lands: the old account's retired note, and its swept fee account's note,
   ## sealed to the members who stay. The member who left gets neither: they may keep what they
-  ## already read, read-only, and nothing after.
+  ## already read, read-only, and nothing after. `cursor` is the retired vault's deposits' cursor
+  ## (v0.4): a sweep of late deposits collects from there, whichever member who stayed sends it.
   for who in rot.members:
-    s.sealNoteTo(ks, rot.parent, n, retired, hash, who)
+    s.sealNoteTo(ks, rot.parent, n, retired, hash, who, cursor = cursor)
     if feeN >= 0 and feeNote.len > 0: s.sealNoteTo(ks, rot.parent, feeN, feeNote, hash, who, kind = "feenote")
 
 proc retiredAccounts*(events: seq[Event], room: string): seq[tuple[account: LezMsigAccount, rot: MsigRotation]] =

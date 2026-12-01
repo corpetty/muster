@@ -76,3 +76,10 @@ held invites (256) and pending join requests (64).
 - **Any module installed beside Muster can call it**: the platform does not tell a module who
   is calling. See the claims registry.
 - 0.4.x rooms are not readable by 0.5.0: the wire changed.
+- **There is no per-feature version gate.** The envelope's version byte is the whole room's: a
+  change to one event kind's form cannot be announced or negotiated, and a client that predates it
+  reads what it can. So such a change is made to fail safe in old clients, and its requirement is
+  written down. The one so far: a private lez-msig's note events (exo-421c) seal their
+  transaction hash and cursor under `box`, which 0.5.0 does not open, so a 0.5.0 client skips them
+  rather than taking the padded seal for a note. Every member of a private multisig must run the
+  release that carries it, or later (`lez-msig.md` §8).

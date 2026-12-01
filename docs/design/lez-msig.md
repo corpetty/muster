@@ -146,6 +146,35 @@ the sequencer enforces:
 
 Windows are public even in a private transaction, so clients round them to the minute (exo-a99, #407).
 
+**How late a Queue may land (exo-30b).** Queue's `at_ms` is a claim the proof commits to: it is
+part of the instruction, the proof's input, and `claims` derives the window from it. So a private
+Queue's `at_ms` is chosen before proving, and must leave time for the proof. Settlement sets it to
+now plus a slack by posture, rounded up to the minute (`settlement.nim`, `queueSlackFor`):
+- **public:** 120 s, since the member's own transaction is sent at once;
+- **private:** the proving budget, `proveBudgetMs`: four times the estimated v0.4 proof, plus five
+  minutes for the prover's reads, the send and the block. The estimate is `186 s + 11.5 s · M` for
+  M approvals (a line every measured point in `BENCHMARKS.md` sits under), plus 95 s for each
+  deposit from outside the group it may collect (a v0.4 multisig counts the most one transaction
+  collects, four, since how many wait is not known before proving; 95 s is the measured cost of
+  the fee account's private action, a claim's is not measured). The factor of four stands in for a
+  laptop's fewer cores until exo-0d3.15 measures one. About 20 min for M = 3 with no deposits,
+  45 min collecting four. The prover runs one proof at a time and refuses another ("busy") rather
+  than queue it, so nothing waits ahead of a proof.
+
+The cost is a later ETA (it counts from `at_ms`), never an early one. A Queue is refused before
+proving when the lock counted from that `at_ms` would leave no whole minute before the expiry, or,
+for a private multisig, would leave less than the ExecuteQueued's own proving budget (it carries
+no approvals; a rotation's adds its fee sweep, 75 s measured, four times over).
+
+**Every private transaction leaves time for its proof.** The same budget guards the others, each
+refused before proving when it may land too late:
+- **Execute:** the expiry must be at least the budget away;
+- **ExecuteQueued** sent by hand: the same, against the queued expiry (the settlement that queued it
+  sends it itself as soon as the lock ends, which the Queue's check left time for);
+- **Spend:** the period's end must be at least the budget away (in place of the public two
+  minutes), and the spend's expiry too. A limit whose period is shorter than the budget cannot be
+  spent privately, and the refusal says so.
+
 **A valid config.**
 - 1 ≤ n ≤ 32 members, with distinct keys and every weight ≥ 1.
 - 1 ≤ threshold ≤ the total weight of the APPROVE members.
@@ -537,6 +566,17 @@ author-signed, and only the opener's counts:
   `lmsig/<ck>/note/0/<member>`. It then discloses the account with placement `private`.
 - After every later transaction the chain includes, the member who sent it seals note `n+1`.
   Only one transaction can spend note `n` (its nullifier), so each number has one note.
+- What is sealed is the note, its transaction's hash and (v0.4) the deposits' cursor, padded to
+  one size, and the frame carrying it is padded to one size too (exo-421c,
+  `lez-msig-guarantees.md` C1, C9). A room member outside the multisig learns neither which
+  transactions are the multisig's nor how its state grows, and a private multisig's submit and
+  final events name no transaction. Events from before keep the hash in clear; both forms read.
+- **Every member of a private multisig must run this form or later** (the first release after
+  0.5.0). A 0.5.0 client cannot read the new form: its seal is under `box`, which 0.5.0 does not
+  open, so it skips every new-form note rather than misreading it, and falls behind at the newest
+  old-form one. What it proves over that stale note is refused (the note is spent), and its
+  recovery by scan republishes the note in the old form, hash in clear. The room has no
+  per-feature version gate to stop it (`signed-room-wire.md`).
 
 Every member reads the multisig from the newest note. No one scans the chain, and anyone else in
 the room holds no copy. A member holding the GMS checks the disclosed address through the
