@@ -360,7 +360,7 @@ impl Msig {
         let root = TransactionEntry::Sync(RootCall { to: self.root(), message });
         let fee = fee.map(Fee::Note);
         self.prove(root, &mut actors, vec![], vec![self.pda_witness(pre)], fee, public_states, BTreeMap::new(),
-                   self.account(), &extras)
+                   &[self.account()], &extras)
     }
 
     /// The vault as a recipient: its private PDA's keys. Bound on chain (`vault_binding` in Create's
@@ -432,7 +432,7 @@ impl Msig {
         let message = borsh::to_vec(&NativeMessage::Transfer { to: self.account(), amount }).expect("borsh");
         let root = TransactionEntry::Sync(RootCall { to: sender, message });
         self.prove(root, &mut vec![sender], vec![from], vec![self.pda_witness(pre)], fee.map(Fee::Note), public_states,
-                   BTreeMap::from([(from, Nonce(from_nonce))]), self.account(), &Extras::default())
+                   BTreeMap::from([(from, Nonce(from_nonce))]), &[self.account()], &Extras::default())
     }
 
     /// A top-up of the group's fee account (D17) from the public account `from`, which signs the
@@ -468,7 +468,7 @@ impl Msig {
             address_openings: Default::default(),
         };
         self.prove(root, &mut vec![sender], vec![from], vec![witness], Some(Fee::Credit { amount: fee_amount, inbox }),
-                   public_states, BTreeMap::from([(from, Nonce(from_nonce))]), to, &Extras::default())
+                   public_states, BTreeMap::from([(from, Nonce(from_nonce))]), &[to], &Extras::default())
     }
 
     /// D19: proves a rotation, `op` an `Execute` or `ExecuteQueued` of an approved `Rotate` naming
@@ -486,7 +486,7 @@ impl Msig {
         fee: Option<PrivateFee>,
         public_states: HashMap<Actor, ActorState>,
     ) -> Result<Proven, lee::error::LeeError> {
-        self.successor_tx(next, op, pre, None, fee, public_states)
+        self.successor_tx(next, op, pre, None, fee, public_states, vec![])
     }
 
     /// D19: proves a `Sweep` at this retired multisig: everything it holds (a deposit that reached
@@ -500,7 +500,22 @@ impl Msig {
         fee: Option<PrivateFee>,
         public_states: HashMap<Actor, ActorState>,
     ) -> Result<Proven, lee::error::LeeError> {
-        self.successor_tx(next, Instruction::Sweep, pre, Some(next_pre), fee, public_states)
+        self.sweep_tx_collecting(next, pre, next_pre, fee, public_states, vec![])
+    }
+
+    /// `sweep_tx`, also collecting deposits paid to this retired vault's address from outside the
+    /// group (`claims`, from its recovery binding: `inbound`, `claim`). A claimed credit lands in
+    /// this account before the root call runs, so the sweep forwards it with the rest.
+    pub fn sweep_tx_collecting(
+        &self,
+        next: &Msig,
+        pre: (Account, MembershipProof),
+        next_pre: (Account, MembershipProof),
+        fee: Option<PrivateFee>,
+        public_states: HashMap<Actor, ActorState>,
+        claims: Vec<MessageWitness>,
+    ) -> Result<Proven, lee::error::LeeError> {
+        self.successor_tx(next, Instruction::Sweep, pre, Some(next_pre), fee, public_states, claims)
     }
 
     fn successor_tx(
@@ -511,6 +526,7 @@ impl Msig {
         next_pre: Option<(Account, MembershipProof)>,
         fee: Option<PrivateFee>,
         public_states: HashMap<Actor, ActorState>,
+        claims: Vec<MessageWitness>,
     ) -> Result<Proven, lee::error::LeeError> {
         let old = self.paying_fees_of(next);
         let mut actors = old.private_public_actors(&op);
@@ -520,9 +536,10 @@ impl Msig {
         // once per account).
         let recoveries = if next_pre.is_none() { vec![next.vault_binding()] } else { vec![] };
         let witnesses = vec![old.pda_witness(Some(pre)), next.pda_witness(next_pre)];
-        let extras = Extras { recoveries, ..Default::default() };
+        let extras = Extras { recoveries, claims, ..Default::default() };
+        // the successor takes the forwarded balance; a collected deposit lands in this account first
         old.prove(root, &mut actors, vec![], witnesses, fee.map(Fee::Note), public_states, BTreeMap::new(),
-                  next.account(), &extras)
+                  &[next.account(), self.account()], &extras)
     }
 
     /// D19: before a rotation, moves the old fee account's whole balance (`amount`, its note
@@ -557,7 +574,7 @@ impl Msig {
         };
         let witnesses = vec![authorized(&old.keys().fee, Some(old_note)), authorized(&self.keys().fee, pre)];
         self.prove(root, &mut vec![], vec![], witnesses, Some(Fee::Credit { amount: fee_amount, inbox }), public_states,
-                   BTreeMap::new(), to, &Extras::default())
+                   BTreeMap::new(), &[to], &Extras::default())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -570,7 +587,7 @@ impl Msig {
         fee: Option<Fee>,
         public_states: HashMap<Actor, ActorState>,
         nonces: BTreeMap<AccountId, Nonce>,
-        promote: AccountId,
+        promote: &[AccountId],
         extras: &Extras,
     ) -> Result<Proven, lee::error::LeeError> {
         let payer = self.fee_account().expect("private");
@@ -606,7 +623,7 @@ impl Msig {
             &simulation,
             &programs,
             |_| SenderPresentation::Canonical,
-            |_, body: &MessageBody| body.to.account_id == promote,
+            |_, body: &MessageBody| promote.contains(&body.to.account_id),
             |body: &MessageBody| seal_for(&extras.seals, body),
         )?;
         let actions = output.execution.private_actions.clone();

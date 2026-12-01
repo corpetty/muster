@@ -1,4 +1,4 @@
-//! lez_msig_v04_module 0.2.0 (LEZ v0.4) through its own trait, with no host: health and derive at
+//! lez_msig_v04_module 0.2.1 (LEZ v0.4) through its own trait, with no host: health and derive at
 //! once, and (when MSIG_LIVE_RPC and MSIG_LIVE_PROGRAM name a v0.4 zone) a fee-account top-up as a
 //! job: topup answers with a job id at once, a second one meanwhile is "busy", and the job ends
 //! with what the payer signs and the fee account's new note. The payer is funded by the zone's
@@ -27,6 +27,13 @@ fn health_derive_and_a_fee_top_up_as_a_job() {
     let d = j(m.derive(json!({"program": program, "gms": gms, "createKey": ck}).to_string()));
     assert_eq!(d["account"].as_str().unwrap().len(), 64, "{d}");
     assert_eq!(d["feeAccount"].as_str().unwrap().len(), 64, "the group's fee account: {d}");
+    // D19 (exo-3dc): two guests; with no rpc a derive takes the deployed one, which cannot rotate
+    assert_eq!(h["rotation"], true);
+    assert_eq!(h["nextImageId"].as_str().unwrap(), msig_host04::exec::image_hex(&msig_host04::next_program().id()));
+    assert_eq!((d["image"].as_str().unwrap(), d["rotates"].as_bool()), (msig_host04::image_id_hex().as_str(), Some(false)), "{d}");
+    assert_eq!(j(m.rotate(json!({"program": program}).to_string()))["error"], "bad-request");
+    assert_eq!(j(m.sweep(json!({}).to_string()))["error"], "bad-request");
+    assert_eq!(j(m.fee_sweep(json!({}).to_string()))["error"], "bad-request");
     assert_eq!(h["line"], "v0.4");
     assert_eq!(j(m.derive("nope".into()))["error"], "bad-request");
     assert_eq!(j(m.exec(json!({"program": program}).to_string()))["error"], "bad-request");

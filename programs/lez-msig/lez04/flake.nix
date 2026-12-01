@@ -1,5 +1,5 @@
 {
-  # lez_msig_v04_module 0.2.0: lez-msig's private posture on LEZ v0.4 as a Logos module, named apart
+  # lez_msig_v04_module 0.2.1: lez-msig's private posture on LEZ v0.4 as a Logos module, named apart
   # from the v0.3 lez_msig_module so a host can hold both (exo-cc7;
   # docs/design/lez-msig.md §6, RFP-005 U.1). The v0.3 module (0.1.0) is ../flake.nix; the two
   # LEZ lines cannot share a dependency graph, so each is its own build of the same contract. The

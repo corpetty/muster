@@ -32,6 +32,8 @@ transaction retires the vault, the successor (new create key, new group secret) 
 without her and receives the whole balance; carol cannot derive or decrypt the successor; the retired
 vault refuses a payment; a late deposit is swept forward; carol cannot spend at either vault; the
 remaining two pay; an outsider can pay the successor's address (its binding registered).
+A second test: an outsider pays the RETIRED vault's address publicly (its binding), and one sweep
+collects the deposit and forwards it (`sweep_tx_collecting`).
 
 `v04_gas.rs`: what every step meters (Create, Execute of a transfer or a config change, Queue,
 ExecuteQueued, Spend; across members and approvals), as the sequencer meters it. `MSIG_GAS_OUT`
