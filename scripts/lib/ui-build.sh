@@ -17,14 +17,14 @@
 #     onContextReady; ui-nim/app/backend.nim contextReady), since offscreen nothing can click;
 #   * a QML load error reaches the same log.
 #
-# To see the C++ backend's own lines (its [muster_ui] qInfo, the autopilot's decisions)
-# in a self-test's logs, run it with QT_FORCE_STDERR_LOGGING=1: ui_launch passes the
-# environment through, and without it Qt sends ui-host's logging to the systemd journal
-# (`journalctl --user _PID=<ui-host pid>`), not to the runner's log. exo-ca3 was
-# diagnosed from the journal that way.
+# The C++ build is Basecamp 0.4.0 in standalone mode (exo-c67): the view in Basecamp, the
+# backend as the core module muster_ui_backend in its own logos_host, beside muster_module.
+# Every module's lines, the backend's [muster_ui] qInfo and the autopilot's decisions
+# included, reach the runner's log as "[logos] [<module>] …". (Under ui-host, before 0.4,
+# the backend's went to the systemd journal unless QT_FORCE_STDERR_LOGGING=1, exo-ca3.)
 #
 # Cleanup is per instance: each launch runs in its own session (setsid) and
-# ui_cleanup kills exactly those sessions (the runner and the logos_host_qt
+# ui_cleanup kills exactly those sessions (the runner and the logos_host
 # children it spawned), so a self-test never takes down another session's runners.
 
 MUSTER_UI="${MUSTER_UI:-cpp}"

@@ -63,7 +63,9 @@ BEFORE=$(cast balance "$PAYEE" --rpc-url "$RPC")
 
 launch() {  # name, extra env… — each runner in its own session, so cleanup can find it
   local name="$1"; shift
-  env "$@" MUSTER_RPC="$RPC" MUSTER_LP_DEBUG=1 MUSTER_DELIVERY_CONFIG="$CFG" \
+  # MUSTER_EVM_CHAINS=url: the runner is Basecamp, where keystore_module attests muster and
+  # a chain would otherwise be read through the device's chain settings (exo-c67)
+  env "$@" MUSTER_RPC="$RPC" MUSTER_EVM_CHAINS=url MUSTER_LP_DEBUG=1 MUSTER_DELIVERY_CONFIG="$CFG" \
       MUSTER_AUTOJOIN_TOPIC="$TOPIC" LOGOS_INSTANCE_ID="split$name" QT_QPA_PLATFORM="${MUSTER_QPA:-offscreen}" \
       setsid "$RUNNER" --user-dir "$D/$name" >"$D/$name.log" 2>&1 &
   echo $! >"$D/$name.pid"

@@ -1020,8 +1020,49 @@ Item {
         // no app-to-app requests here (the standalone runner): there is no Package Manager
         if (!root.canRaiseIntents) { finish({ ok: false, data: ({}), error: "unavailable" }); return; }
         root.notePackage(name, { state: "asking", error: "", at: Date.now(), showError: "" });
-        try { logos.request("packages.install", { name: name }, finish); }
-        catch (x) { finish({ ok: false, data: ({}), error: "unavailable" }); }
+        root.askPackageIntent("packages.install", name, finish);
+    }
+    // Package Manager answers packages.install and packages.show only through
+    // intents_module since Basecamp 0.4, which this view's logos.request does not reach, so
+    // the backend asks (exo-c67), from the click that called here: a request opens only
+    // within about two seconds of one. Its answers land in packageIntentsJson, keyed
+    // "<intent> <name>" and numbered; each waiting callback fires once, on the first answer
+    // numbered after the one it saw when it asked.
+    readonly property string packageIntentsJson: backend ? String(backend.packageIntentsJson || "{}") : "{}"
+    property var packageAsks: ({})   // "<intent> <name>" → [{ after, finish }]
+    function packageIntentEntries() {
+        try { return JSON.parse(root.packageIntentsJson) || ({}); } catch (e) { return ({}); }
+    }
+    function askPackageIntent(intent, name, finish) {
+        if (!root.backend || typeof root.backend.raisePackageIntent !== "function") {
+            finish({ ok: false, data: ({}), error: "unavailable" });
+            return;
+        }
+        var key = intent + " " + name;
+        var seen = root.packageIntentEntries()[key];
+        var waiting = root.packageAsks[key] || [];
+        waiting.push({ after: (seen && seen.seq) || 0, finish: finish });
+        root.packageAsks[key] = waiting;
+        root.backend.raisePackageIntent(intent, name);
+    }
+    onPackageIntentsJsonChanged: {
+        var entries = root.packageIntentEntries();
+        for (var key in root.packageAsks) {
+            var e = entries[key];
+            if (!e || e.state !== "settled") continue;
+            var still = [];
+            var waiting = root.packageAsks[key];
+            for (var i = 0; i < waiting.length; i++) {
+                if ((e.seq || 0) > waiting[i].after) {
+                    var r = e.result || ({});
+                    waiting[i].finish({ ok: !!r.ok, data: r.data || ({}), error: String(r.error || "") });
+                } else {
+                    still.push(waiting[i]);
+                }
+            }
+            if (still.length > 0) root.packageAsks[key] = still;
+            else delete root.packageAsks[key];
+        }
     }
     // Open the Monero wallet (exo-dcc.5). A Monero request is vouched for and confirmed by
     // the requester's OWN open wallet, which muster never unlocks: it asks Monero Wallet.
@@ -1100,8 +1141,7 @@ Item {
             if (typeof done === "function") done({ ok: ok, data: (res && res.data) || ({}), error: e });
         };
         if (!root.canRaiseIntents) { finish({ ok: false, data: ({}), error: "unavailable" }); return; }
-        try { logos.request("packages.show", { name: name }, finish); }
-        catch (x) { finish({ ok: false, data: ({}), error: "unavailable" }); }
+        root.askPackageIntent("packages.show", name, finish);
     }
     // The signer app the keystore names as its approver (exo-dcc.27): approvals and the
     // account's link to this identity wait on it, and it is not installed by default.

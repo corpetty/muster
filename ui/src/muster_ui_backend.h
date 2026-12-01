@@ -1,7 +1,11 @@
 #pragma once
 
 #include "rep_muster_ui_source.h"
-#include "logos_ui_plugin_context.h"
+#include "logos_module_context.h"
+
+#include <QHash>
+#include <QJsonObject>
+#include <functional>
 
 /**
  * @brief The muster-ui backend (universal authoring model).
@@ -14,7 +18,7 @@
  *   - `MusterUiSimpleSource` — generated from muster_ui.rep; implement its
  *     SLOTs and feed its PROPs (`setHealth(...)`, `setIntentTxhash(...)`, …),
  *     which auto-sync to QML.
- *   - `LogosUiPluginContext` — supplies `onContextReady()` + `modules()`, the
+ *   - `LogosModuleContext` — supplies `onContextReady()` + `modules()`, the
  *     Qt-typed callers for the declared `dependencies` (here: muster_module).
  *
  * The backend holds no keys and no state of its own: every value it feeds a PROP
@@ -22,7 +26,7 @@
  * the module; this class is a thin conduit.
  */
 class MusterUiBackend : public MusterUiSimpleSource,
-                        public LogosUiPluginContext
+                        public LogosModuleContext
 {
 public:
     void checkHealth() override;
@@ -105,6 +109,7 @@ public:
     void loadIdentityPlatform() override;
     void identityPlatformRequest() override;
     void identityPlatformUnlock() override;
+    void raisePackageIntent(const QString &intent, const QString &name) override;
     void loadSecurityLevels() override;
     void loadRoomAccount() override;
     void loadReadiness(const QString &intentId) override;
@@ -154,6 +159,20 @@ public:
     void onContextReady() override;
 
 private:
+    // intents_module (exo-c67): bound once, in onContextReady. The calls are kept as
+    // functions so this header needs no generated type; each answers through `done`
+    // on the event loop.
+    void bindIntents();
+    void readPackageIntent(const QString &handle);
+    void notePackageIntent(const QString &key, const QJsonObject &fields);
+    std::function<void(const QString &intent, const QString &paramsJson,
+                       std::function<void(const QString &)> done)> m_intentRequest;
+    std::function<void(const QString &handle, const QString &receipt,
+                       std::function<void(const QString &)> done)> m_intentResult;
+    struct PackageAsk { QString key; QString receipt; };
+    QHash<QString, PackageAsk> m_packageAsks;   // open handle → the ask it answers
+    QJsonObject m_packageIntents;               // what packageIntentsJson shows
+    int m_packageSeq = 0;
     // Re-run the startup reads (health, account, settings, drivers, inbox) until the
     // module answers — onContextReady can fire before it does, and those calls are lost.
     void retryStartup(int attemptsLeft);

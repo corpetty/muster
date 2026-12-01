@@ -7,4 +7,4 @@
 - **Cleanup is per session.** `ui_launch` starts each instance under `setsid`, and `ui_cleanup` kills only those sessions. Never go back to a machine-wide `pkill -f logos_host_qt`: other sessions and other self-tests run on the same machine.
 - `scripts/ui-parity.sh` runs the whole suite for one build and prints a green/red table.
 - `portable.sh` is sourced by the release tooling that runs on Linux and macOS (`scripts/catalog-release.sh`): `lgx_variant` (this host's `.lgx` variant) and `sha256_of`. Its header lists the bash 3.2 and Darwin-tool spellings to avoid.
-- **The C++ backend's own log lines** (its `[muster_ui]` qInfo, the autopilot's decisions) do not reach a self-test's logs by default; Qt sends them to the systemd journal. Run with `QT_FORCE_STDERR_LOGGING=1` to put them in the logs (exo-ca3).
+- **The C++ build runs in Basecamp 0.4.0's standalone mode** (exo-c67): the backend is the core module `muster_ui_backend`, and its `[muster_ui]` lines reach a self-test's log beside every other module's. Before 0.4 it ran in ui-host, whose lines went to the systemd journal unless `QT_FORCE_STDERR_LOGGING=1` (exo-ca3).

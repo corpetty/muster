@@ -57,18 +57,20 @@ SEED      ?=
 .PHONY: help run run-fleet build build-nim build-lgx appimage clean clean-peer
 
 # Which UI build run / run-fleet launch, as the self-tests choose it (scripts/lib/ui-build.sh):
-# cpp (default) the C++ backend in the standalone runner; nim the Nim UI on seaqt
-# (exo-607, ADR-019), after `make build-nim`. Both take the same --user-dir and environment.
+# cpp (default) the C++ backend in Basecamp 0.4.0's standalone mode, built by `make build`
+# (exo-c67: `nix run` in ui/ would build Basecamp's dev command and resolve every dependency
+# at each launch); nim the Nim UI on seaqt (exo-607, ADR-019), after `make build-nim`. Both
+# take the same --user-dir and environment.
 MUSTER_UI ?= cpp
-LAUNCH_cpp = cd $(UI) &&
+LAUNCH_cpp = test -x $(CURDIR)/.run/runner/bin/muster-ui || { echo "build the runner first: make build"; exit 1; };
 LAUNCH_nim =
-RUNNER_cpp = nix run 'path:.' $(CACHE) --
+RUNNER_cpp = $(CURDIR)/.run/runner/bin/muster-ui
 RUNNER_nim = $(CURDIR)/.run/runner-nim/bin/muster-ui
 LAUNCH = $(LAUNCH_$(MUSTER_UI))
 RUNNER = $(RUNNER_$(MUSTER_UI))
 
 help:
-	@echo "make run                 launch the standalone muster app (dashboard + walkthrough)"
+	@echo "make run                 launch muster in Basecamp 0.4.0's standalone mode (after make build)"
 	@echo "make run-fleet PEER=x     launch a peer on the Logos delivery fleet (two-instance)"
 	@echo "make build               pre-build the runner — the slow first build; do this once ($(CAP_NOTE))"
 	@echo "make build-nim           build the Nim UI's runner (.run/runner-nim) on the runner's modules; then MUSTER_UI=nim make run"
@@ -114,8 +116,11 @@ build:
 build-nim:
 	scripts/build-runner-nim.sh
 
-# nix run resolves apps.default (the standalone runner), NOT packages.default
-# (the .lgx). Each --user-dir is one identity + wallet, so two dirs are two peers.
+# The runner `make build` made (Basecamp's standalone mode with muster_ui and its
+# dependencies). Each --user-dir is one identity + wallet, so two dirs are two peers.
+# Chains are read at the RPC URL (anvil by default; MUSTER_EVM_CHAINS=url), not the
+# device's chain settings: in Basecamp keystore_module attests muster, which would
+# otherwise switch it to them (exo-c67). MUSTER_EVM_CHAINS=auto for the platform's.
 # Seed this instance as anvil Safe owner 0 (like run-fleet does for alice), so YOUR
 # own in-app Approve / Attest actually counts solo — otherwise a freshly minted
 # identity isn't a Safe owner and every secp-policy signature is silently rejected.
@@ -127,9 +132,9 @@ build-nim:
 RUN_SEED = $(if $(filter command line environment,$(origin SEED)),$(SEED),$(ANVIL_KEY0))
 run:
 	@mkdir -p $(RUN_DIR)
-	@echo "launching muster (standalone) with user-dir $(RUN_DIR)"
+	@echo "launching muster (Basecamp standalone) with user-dir $(RUN_DIR)"
 	@[ -n "$(RUN_SEED)" ] && echo "  seeding as anvil Safe owner 0 (in-app Approve/Attest counts; 'make clean' to re-mint)" || true
-	$(LAUNCH) MUSTER_DEV_SECP_KEY="$(RUN_SEED)" $(RUNNER) --user-dir $(RUN_DIR)
+	$(LAUNCH) MUSTER_DEV_SECP_KEY="$(RUN_SEED)" MUSTER_EVM_CHAINS="$${MUSTER_EVM_CHAINS:-url}" $(RUNNER) --user-dir $(RUN_DIR)
 
 # Launch one peer already pointed at the Logos delivery fleet, so its transport
 # joins a network with real bootstrap peers (the bundled preset ships none — see
@@ -150,7 +155,7 @@ run-fleet:
 	esac; fi; \
 	[ -n "$$SEED_VAL" ] && echo "  seeding '$(PEER)' as an anvil Safe owner (in-app Approve can settle on-chain)"; \
 	$(LAUNCH) MUSTER_DELIVERY_CONFIG="$$(python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))["delivery_createNode_config"]))' $(CURDIR)/$(FLEET_CFG))" \
-	  MUSTER_DEV_SECP_KEY="$$SEED_VAL" \
+	  MUSTER_DEV_SECP_KEY="$$SEED_VAL" MUSTER_EVM_CHAINS="$${MUSTER_EVM_CHAINS:-url}" \
 	  $(RUNNER) --user-dir $(CURDIR)/.run/$(PEER)
 
 build-lgx:

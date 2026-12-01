@@ -7,6 +7,7 @@
   "category": "general",
   "description": "Muster: rooms where people agree on a payment, a bill split or a decision together, then settle it. Every card shows what is needed, who can see what, and what you are signing.",
   "main": "muster_ui_plugin",
+  "backend": "module",
   "icon": "src/icons/icon.png",
   "view": "qml/Main.qml",
   "dependencies": [
@@ -20,6 +21,13 @@
     "liblogos_lez_rln_module",
     "liblogos_rln_module",
     "storage_module"
+  ],
+  "interface_dependencies": [
+    {
+      "name": "intents",
+      "file": "contracts/intents.lidl",
+      "input": "logos-intents-module"
+    }
   ],
   "codegen": {
     "rep": "src/muster_ui.rep"

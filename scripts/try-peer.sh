@@ -75,7 +75,7 @@ echo "→ $PEER: user dir .run/$PEER · RPC ${TRY_RPC:-http://127.0.0.1:8545} ·
 echo "  log: .run/try/$PEER.log (capped at ${TRY_LOG_MB:-64} MB, then .log.1) · stop: Ctrl-C"
 env \
   MUSTER_DEV_SECP_KEY="$KEY" \
-  MUSTER_RPC="${TRY_RPC:-http://127.0.0.1:8545}" \
+  MUSTER_RPC="${TRY_RPC:-http://127.0.0.1:8545}" MUSTER_EVM_CHAINS="${MUSTER_EVM_CHAINS:-url}" \
   ${TRY_BTC_RPC:+MUSTER_BTC_RPC="$TRY_BTC_RPC"} \
   MUSTER_DELIVERY_CONFIG="$CFG" \
   MUSTER_AUDIT_DIR="$STATE/$PEER-audit" \
