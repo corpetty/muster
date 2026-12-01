@@ -2410,6 +2410,12 @@ proc musterCoordinateAccounts(): string =
                         elif a.family == LezMsigFamily: msigHostCheck(a)
                         else: checkAccount(a, chainViewOf(a)))
     arr[i]["check"] = %*{"status": $st, "detail": detail}
+    if a.family == LezMsigFamily:
+      # D19: a private lez-msig that rotated is retired, read-only; its successor is the one to act at
+      let (lok, la, _) = lezMsigAccountOf(a.chain, a.address, a.config)
+      let rot = (if lok: rotationOf(gSession.roomEvents(), gSession.topic, la) else: none(tuple[intent: string, rot: MsigRotation]))
+      arr[i]["retired"] = %rot.isSome
+      if rot.isSome: arr[i]["successor"] = %rot.get.rot.successor
     # The ways around the threshold, READ from the chain (exo-a50.1.4): a Safe's enabled
     # modules execute without the owners, and a guard can veto. Unknown when unread —
     # never reported as "none".
@@ -4185,9 +4191,9 @@ proc msigSuccessorCheck(a: LezMsigAccount): proc(p: MsigProposal): string =
 proc msigRotated(ck: string, n: int, retired: seq[byte], feeN: int, feeNote: seq[byte], hash: string) =
   ## A rotation this member's client settled has landed (D19): the old account's retired note and
   ## swept fee note go to the members who stay (its successor's first notes went through the
-  ## successor's own seam), and the successor is disclosed as the room's account, carrying the old
-  ## create key in its lineage. The settlement pump then reports the rotation final, and the room
-  ## re-keys the member who left out (msigTick's removals).
+  ## successor's own seam). msigTick then discloses the successor, from the room, by any member who
+  ## stayed; the settlement pump reports the rotation final, and the room re-keys the member who
+  ## left out (msigTick's removals).
   if gSession == nil: return
   let ks = moduleKeystore()
   let evs = gSession.roomEvents()
@@ -4198,19 +4204,7 @@ proc msigRotated(ck: string, n: int, retired: seq[byte], feeN: int, feeNote: seq
     if r.parent == ck.toLowerAscii() and r.successor == msigbytes.hexOf(rt.get.successor): rec = some(r)
   if rec.isNone: raise newException(ValueError, "no record of the successor " & msigbytes.hexOf(rt.get.successor))
   gSession.publishRetired(ks, rec.get, n, retired, feeN, feeNote, hash)
-  for ra in reduceAccounts(evs):
-    if ra.family != LezMsigFamily: continue
-    let (ok, old, _) = lezMsigAccountOf(ra.chain, ra.address, ra.config)
-    if not ok or msigbytes.hexOf(old.createKey) != ck.toLowerAscii(): continue
-    let nx = msigPrivFor(old.chain, old.program, hexToBytes(rec.get.createKey))
-    let r = nx.readMsig(@[])
-    if not r.found: raise newException(ValueError, "the successor's first note is not here yet")
-    let succ = successorAccount(rec.get, old, r.state)
-    gSession.publishAuthored(ks, accountDiscloseEvent(successorDisclosure(succ, ra.label), memberId(ks)))
-    # the room's compose policy follows the multisig it named
-    if splitPolicy(gCoordKind).account == old.accountId: gCoordKind = "lez-msig@" & succ.accountId
-    echo "[muster] lez-msig ", ck[0 ..< 8], " rotated: its successor ", succ.accountId, " disclosed"
-    return
+  # the successor is disclosed by msigTick, from the room, by any member who stayed
 
 var gMsigSweepAt = initTable[string, float]()   ## retired create key → when this client last tried a sweep
 proc msigSweepJob(a: LezMsigAccount, rot: MsigRotation): MsigSent =
@@ -4373,6 +4367,13 @@ proc msigTick() =
         if ln.found: gSession.sealNoteTo(ks, ck, ln.n, ln.note, ln.hash, who)
         echo "[muster] sealed private lez-msig ", ck[0 ..< 8], "'s group secret to added member ", who[0 ..< 12], "…"
     except CatchableError: discard
+  # D19: a rotated multisig's successor, disclosed once its first note is in the room, by any
+  # member who stayed (idempotent: one already disclosed is nothing to do)
+  try:
+    for ra in successorDisclosuresDue(evs, ks, gSession.topic):
+      gSession.publishAuthored(ks, accountDiscloseEvent(ra, me))
+      echo "[muster] lez-msig successor ", ra.address[0 ..< 8], " disclosed"
+  except CatchableError as e: echo "[muster] lez-msig successor: ", e.msg
   # D19: a retired multisig's late deposits, swept forward by one client of the members who
   # stayed, at most once a minute; a sweep with nothing to forward proves nothing
   for (a, rot) in retiredAccounts(evs, gSession.topic):
@@ -4679,11 +4680,13 @@ proc musterLezMsigRotate(d: LezMsigDriver, j: JsonNode): string =
   except CatchableError as e: return $(%*{"error": "sequencer-unreachable", "detail": e.msg})
   try:
     inc gMsgSeq
-    let res = proposeRotation(gSession, moduleKeystore(), driverFor, gCoordKind, d, st, rotationChanges(removed, threshold),
+    # the threshold the person chose; else as it is, or lowered to what the members who stay weigh
+    let (newK, lowered) = rotationThreshold(st.config, removed, threshold)
+    let res = proposeRotation(gSession, moduleKeystore(), driverFor, gCoordKind, d, st, rotationChanges(removed, newK),
                               msigExpiryMs(uint64(epochTime() * 1000), ttlMs), int64(epochTime()), gMsgSeq,
                               intentLinkContext(""), msigDeriveAt(d.account))
     $(%*{"intentId": res.intentId, "approval": res.approval, "createKey": res.createKey, "successor": res.successor,
-         "epoch": $st.epoch})
+         "epoch": $st.epoch, "threshold": int(if newK > 0: newK else: st.config.threshold), "thresholdLowered": lowered})
   except CatchableError as e: $(%*{"error": "refused", "detail": e.msg})
 
 proc musterCoordinateProposeLezMsig(actionJson: string): string =

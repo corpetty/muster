@@ -1138,6 +1138,8 @@ Item {
                              && it.decliners.indexOf(room.myIdentity) >= 0),
             // a lez-msig proposal, decoded from the bytes its approvals sign (RFP U.6)
             msig: (isMsig && it && it.msig) ? it.msig : null,
+            // a lez-msig rotation (D19): who leaves, the threshold after, the successor
+            rotation: (isMsig && it && it.rotation) ? it.rotation : null,
             // a charter proposal's standing, before anyone signs (exo-267.1)
             charter: (it && it.charter) ? it.charter : null,
             // a payout from a savings circle's vault: its round, or why it is off schedule (exo-267.3)

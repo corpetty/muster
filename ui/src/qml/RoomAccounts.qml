@@ -130,9 +130,16 @@ Item {
         return JSON.stringify(spec);
     }
     readonly property var msigAccount: {
-        for (var i = 0; i < acc.accounts.length; ++i)
-            if (acc.accounts[i] && acc.accounts[i].family === "lez.msig") return acc.accounts[i];
-        return null;
+        // the room's lez-msig: one that has not rotated (D19) before one that has, which stays
+        // listed, read-only, and names its successor
+        var retired = null;
+        for (var i = 0; i < acc.accounts.length; ++i) {
+            var a = acc.accounts[i];
+            if (!a || a.family !== "lez.msig") continue;
+            if (!a.retired) return a;
+            if (retired === null) retired = a;
+        }
+        return retired;
     }
     // base units → LEZ as an exact decimal string (9 decimals), never through a float
     function lezText(base) {
@@ -1772,6 +1779,13 @@ Item {
                     font.pixelSize: MusterStyle.caption
                     wrapMode: Text.WordWrap
                 }
+                LogosTextField {
+                    id: msigRotateK
+                    objectName: "msigRotateThreshold"
+                    Layout.preferredWidth: 220
+                    visible: parent.st.private === true && parent.st.rotates === true
+                    placeholderText: qsTr("approvals needed after (optional)")
+                }
                 Repeater {
                     model: (parent.st.private === true && parent.st.rotates === true && parent.st.config)
                            ? (parent.st.config.members || []).filter(function (m) { return String(m.key) !== String(msigBox.st.myKey || ""); })
@@ -1790,12 +1804,34 @@ Item {
                             color: Theme.palette.textSecondary
                             font.pixelSize: MusterStyle.caption
                         }
+                        // the approvals needed after: the person's choice, else as now, or the most the
+                        // members who stay can give when that no longer fits (a 2-of-2 becomes 1-of-1)
+                        readonly property var stay: (msigBox.st.config.members || []).filter(function (m) {
+                            return String(m.key) !== String(modelData.key); })
+                        readonly property int stayWeight: stay.filter(function (m) { return (m.roles || []).indexOf("approve") >= 0; })
+                            .reduce(function (s, m) { return s + Number(m.weight || 1); }, 0)
+                        readonly property int chosen: /^[0-9]+$/.test(msigRotateK.text.trim()) ? Number(msigRotateK.text.trim()) : 0
+                        readonly property int after: chosen > 0 ? chosen : Math.min(Number(msigBox.st.config.threshold || 1), stayWeight)
+                        LogosText {
+                            textFormat: Text.PlainText
+                            objectName: "msigRemoveAfter"
+                            text: parent.chosen === 0 && parent.after < Number(msigBox.st.config.threshold || 1)
+                                  ? qsTr("then %1 of %2: too few would stay for %3").arg(parent.after).arg(parent.stay.length).arg(msigBox.st.config.threshold)
+                                  : qsTr("then %1 of %2").arg(parent.after).arg(parent.stay.length)
+                            color: parent.chosen === 0 && parent.after < Number(msigBox.st.config.threshold || 1)
+                                   ? Theme.palette.warning : Theme.palette.textSecondary
+                            font.pixelSize: MusterStyle.caption
+                        }
                         ActionButton {
                             objectName: "msigProposeRemove"
+                            enabled: parent.after >= 1 && parent.after <= parent.stayWeight
                             text: qsTr("Remove (rotates the multisig)")
                             variant: LogosButton.Variant.Secondary
-                            onClicked: acc.lezMsigProposeRequested(String(acc.msigAccount.id),
-                                JSON.stringify({ kind: "rotate", remove: [String(modelData.key)] }))
+                            onClicked: {
+                                var action = { kind: "rotate", remove: [String(modelData.key)] };
+                                if (parent.after !== Number(msigBox.st.config.threshold || 1)) action.threshold = parent.after;
+                                acc.lezMsigProposeRequested(String(acc.msigAccount.id), JSON.stringify(action));
+                            }
                         }
                     }
                 }

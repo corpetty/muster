@@ -89,16 +89,40 @@ proc configOf*(c: MsigCeremony): MsigConfig =
   for i, m in c.members:
     result.members.add MsigMember(key: unhx(c.keys[m]), roles: c.roles[i], weight: c.weights[i])
 
-proc rotationRecords*(events: seq[Event]): seq[MsigRotation] =
-  ## Every rotation's successor recorded in the room (D19), as written: the first record for each
-  ## successor create key counts. Who may write one, and what it must say, is checked where it is
-  ## read: `ceremonies` (its keys are the members' own) and an approver's client (msig_rotation).
-  var seen: seq[string]
+proc rotationProposers(events: seq[Event]): Table[string, seq[string]] =
+  ## successor create key (hex) → the room identities who proposed a Rotate naming it (each by
+  ## their signed proposer claim, exo-770).
+  var named = initTable[string, string]()        # intent id → the successor create key it names
   for e in events:
+    let k = e.key.split('/')
+    if k.len == 3 and k[0] == "intent" and k[2] == "propose":
+      try:
+        let eff = effectFromJson(e.value)
+        if eff.schemaId == LezMsigSchema:
+          let p = proposalOf(eff)
+          if p.action.kind == akRotate: named[k[1]] = hx(p.action.successorKey)
+      except CatchableError: discard
+  for e in events:
+    let k = e.key.split('/')
+    if k.len == 4 and k[0] == "intent" and k[2] == "proposer" and k[1] in named:
+      result.mgetOrPut(named[k[1]], @[]).add k[3].toLowerAscii().replace("0x", "")
+
+proc rotationRecords*(events: seq[Event]): seq[MsigRotation] =
+  ## Every rotation's successor recorded in the room (D19), one per successor create key, read in
+  ## canonical order so every member's fold picks the same one (invariant 4). Once a Rotate names
+  ## that key, the record that counts is the first by one of its proposers: anyone else's, written
+  ## to race the proposer for the same key, is ignored. Before any does (the proposer records the
+  ## successor, then proposes, and checks it as every approver will), the first record stands, and
+  ## is inert: nobody signs a successor no proposal names. What a record must say is checked where
+  ## it is read: `ceremonies` (its keys are the members' own) and an approver's client
+  ## (msig_rotation).
+  let proposers = rotationProposers(events)
+  var order: seq[string]
+  var byKey = initTable[string, seq[MsigRotation]]()
+  for e in canonicalOrder(events):
     let p = e.key.split('/')
     if p.len != 4 or p[0] != "lmsig" or p[2] != "rotate": continue
     let ck2 = p[3].toLowerAscii()
-    if ck2 in seen: continue
     try:
       let j = parseJson(e.value)
       var r = MsigRotation(parent: p[1].toLowerAscii(), createKey: ck2, author: j{"author"}.getStr().toLowerAscii(),
@@ -109,9 +133,18 @@ proc rotationRecords*(events: seq[Event]): seq[MsigRotation] =
         r.keys[id] = m{"key"}.getStr().toLowerAscii()
       for x in j{"removed"}.getElems(): r.removed.add x.getStr().toLowerAscii()
       if unhx(ck2).len == 32 and unhx(r.successor).len == 32 and r.members.len > 0 and r.author in r.members:
-        seen.add ck2
-        result.add r
+        if ck2 notin byKey: order.add ck2
+        byKey.mgetOrPut(ck2, @[]).add r
     except CatchableError: discard
+  for ck2 in order:
+    let named = proposers.getOrDefault(ck2, @[])
+    if named.len == 0:
+      result.add byKey[ck2][0]
+    else:
+      for r in byKey[ck2]:
+        if r.author in named:
+          result.add r
+          break
 
 proc rotationEvent*(r: MsigRotation): Event =
   ## The record a rotation's proposer publishes (author-signed) before proposing it.

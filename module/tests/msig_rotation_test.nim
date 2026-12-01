@@ -133,8 +133,16 @@ echo "2. Bob re-derives the successor and approves"
 check(approve(1, rot.intentId, driverForMember(1)) == "executable", "2 of 3: executable")
 
 echo "3. refusals, nothing signed"
+block:
+  # someone who neither stays nor leaves holds no copy, and cannot check it
+  var s71, s72: array[32, byte]
+  for j in 0 ..< 32: (s71[j] = 0x73; s72[j] = 0x74)
+  let other = newInMemoryKeystore(s71, s72)
+  let why = successorRefusal(evs(), other, r.topic, acct, p, honest)
+  check("no copy of the successor's group secret" in why, "a client holding no copy cannot check it: " & why)
+# the member who leaves holds no copy either, and may approve their own removal: those who stay checked
 let carolSays = approve(2, rot.intentId, driverForMember(2))
-check(carolSays.startsWith("refused") and "no copy of the successor's group secret" in carolSays, "Carol: " & carolSays)
+check(carolSays == "executable", "Carol, who leaves, approves her own removal: " & carolSays)
 # a proposer who names a successor the sealed secret does not derive
 let lying: SuccessorDerive = proc(gms, ck: seq[byte]): seq[byte] = fill(0x77)
 try:
@@ -174,6 +182,41 @@ block:
                         expiresMs: 9_000_000_000_000'u64, proposer: aliceKs.lezMemberKey(msigLabel(acct.createKey)))
   let why = successorRefusal(evs(0), aliceKs, r.topic, acct, pp, honest)
   check("not written by the rotation's proposer" in why, "a record the proposer did not write: " & why)
+# a seal someone else publishes under the successor's key blocks nothing (only the proposer's count)
+block:
+  let rot2 = rotate(0, rotationChanges(@[carolKey()]))
+  r.carol.sealGroupSecretTo(room3CarolKs, rot2.createKey, fill(0x66), ids[2])
+  r.carol.sealGroupSecretTo(room3CarolKs, rot2.createKey, fill(0x66), ids[1])
+  pollAll()
+  check(evs().anyIt(it.key == "lmsig/" & rot2.createKey & "/gms/" & ids[2]), "Carol published a seal to herself")
+  check(groupSecretOf(evs(1), bobKs, r.topic, rot2.createKey) == groupSecretOf(evs(0), aliceKs, r.topic, rot2.createKey),
+        "Bob still opens Alice's secret, not Carol's")
+  check(approve(1, rot2.intentId, driverForMember(1)) == "executable", "Carol's junk seals do not block the rotation")
+  # a competing record for the same successor, from a member who did not propose it, is ignored;
+  # and every member's fold, in any order, reads the same records and the same successor ceremony
+  var rival = rotationRecords(evs()).filterIt(it.createKey == rot2.createKey)[0]
+  rival.author = ids[1]
+  rival.successor = hx(fill(0x99))
+  r.bob.publishAuthored(bobKs, rotationEvent(rival))
+  pollAll()
+  let recs = rotationRecords(evs()).filterIt(it.createKey == rot2.createKey)
+  check(recs.len == 1 and recs[0].author == ids[0] and recs[0].successor == rot2.successor,
+        "Bob's competing record for Alice's successor is ignored")
+  proc shape(x: seq[MsigRotation]): seq[string] = x.mapIt(it.parent & it.createKey & it.author & it.successor)
+  var rev = evs()
+  rev.reverse()
+  check(shape(rotationRecords(rev)) == shape(rotationRecords(evs())), "records fold the same in either order")
+  check(ceremonies(rev, r.topic).mapIt(it.createKey & it.opener & it.successor) ==
+        ceremonies(evs(), r.topic).mapIt(it.createKey & it.opener & it.successor), "so do the ceremonies")
+  for i in 0 .. 2:
+    check(shape(rotationRecords(evs(i))) == shape(rotationRecords(evs(0))), "member " & $i & " folds the same records")
+# the threshold after: kept while it fits, lowered to what fits when it no longer does, or chosen
+block:
+  let two = MsigConfig(members: acct.config.members[0 .. 1], threshold: 2, openExecution: true, actions: ActAll)
+  check(rotationThreshold(acct.config, @[carolKey()]) == (0'u32, false), "a 2-of-3 removing one stays 2 of 2")
+  check(rotationThreshold(two, @[two.members[1].key]) == (1'u32, true), "a 2-of-2 removing one becomes 1 of 1, said so")
+  check(rotationThreshold(two, @[two.members[1].key], 1) == (1'u32, false), "or what the person chose")
+  check(applyChanges(two, rotationChanges(@[two.members[1].key], 1)).members.len == 1, "which the program takes")
 let noHook = approve(1, leak.intentId, driverForMember(1, hook = false))
 check(noHook.startsWith("refused") and "cannot check the successor" in noHook, "a client with no check: " & noHook)
 block:
@@ -209,14 +252,33 @@ check(latestNote(evs(2), room3CarolKs, r.topic, ck).n == carolBefore.n, "Carol g
 let succState = MsigState(version: 1, zone: zone, createKey: unhexBytes(rot.createKey), epoch: 4,
                           config: now.account.config, consumed: newSeq[byte](32))
 let succ = successorAccount(rotated.get.rot, acct, succState)
-r.alice.publishAuthored(aliceKs, accountDiscloseEvent(successorDisclosure(succ), ids[0]))
+# disclosed from the room, by any member who stayed, once its first note is there; once only
+check(successorDisclosuresDue(evs(0), aliceKs, r.topic).len == 0, "nothing to disclose before the successor's note")
+proc noteWith(data: seq[byte]): seq[byte] =
+  result = newSeq[byte](16)
+  result.add [1'u8, 0, 0, 0]
+  result.add program
+  let n = uint32(data.len)
+  result.add [byte(n and 0xff), byte((n shr 8) and 0xff), byte((n shr 16) and 0xff), byte(n shr 24)]
+  result.add data
+let succNote = noteWith(encodeMsigState(succState))
+for who in rotated.get.rot.members: r.bob.sealNoteTo(bobKs, rot.createKey, 0, succNote, "bb".repeat(32), who)
 pollAll()
+let dueB = successorDisclosuresDue(evs(1), bobKs, r.topic)
+check(dueB.len == 1 and dueB[0].address == rot.successor and dueB[0].config == configJsonOf(succ),
+      "Bob's client, not the settler's, discloses the successor once its note is here")
+check(successorDisclosuresDue(evs(0), aliceKs, r.topic) == dueB, "Alice's would disclose the same")
+check(successorDisclosuresDue(evs(2), room3CarolKs, r.topic).len == 0, "Carol's never")
+r.bob.publishAuthored(bobKs, accountDiscloseEvent(dueB[0], ids[1]))
+pollAll()
+check(successorDisclosuresDue(evs(0), aliceKs, r.topic).len == 0 and successorDisclosuresDue(evs(1), bobKs, r.topic).len == 0,
+      "once disclosed, nothing more to do")
 let (ok, back, _) = lezMsigAccountOf(Chain, rot.successor, configJsonOf(succ))
 check(ok and back.lineage == @[acct.createKey], "the disclosure carries its lineage")
 check(bobKs.lezMemberKey(myMsigLabel(bobKs, back)) == bobKs.lezMemberKey(msigLabel(acct.createKey)),
       "Bob's approval key for the successor is the one he already holds")
 check(memberIdsNow(evs(), r.topic, back) == @[ids[0], ids[1]], "its members are Alice and Bob")
-check(retiredJson(acct, rotated.get.rot, evs())["successorAccount"].getStr() == succ.accountId,
+check(retiredJson(acct, rotated.get.rot, evs())["successorAccount"].getStr() == "lez:local:" & rot.successor,
       "the retired account points at its successor")
 
 if fails > 0:

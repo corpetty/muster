@@ -900,8 +900,8 @@
         },
         {
           "step": "approve",
-          "who": "each member who stays",
-          "does": "coordinate_contribute: the client re-derives the successor from the secret sealed to it, checks the record names exactly the members who stay and that the secret went to them only, and signs; otherwise it refuses and signs nothing.",
+          "who": "each member, the one who leaves included",
+          "does": "coordinate_contribute: a member who stays re-derives the successor from the secret sealed to it, checks the record names exactly the members who stay and that the secret went to them only (the proposer's seals; anyone else's count for nothing), and signs; otherwise it refuses and signs nothing. The member who leaves holds no copy, so their client checks the record and the seals only, and may approve their own removal.",
           "signs": "the member's approval key over the Rotate",
           "reveals": [
             {
@@ -917,7 +917,7 @@
         {
           "step": "settle",
           "who": "any member who stays, through Settle on-chain",
-          "does": "coordinate_submit: the prover's rotate mode sweeps the old fee account into the successor's (a transaction of its own, waited for), then proves ONE transaction: the vault retires, the successor is created with the settings and the whole balance. The retired note and the successors' first notes are sealed to the members who stay; the successor is disclosed.",
+          "does": "coordinate_submit: the Execute (under a time lock, the Queue as an ordinary instruction, then the ExecuteQueued) through the prover's rotate mode, which sweeps the old fee account into the successor's (a transaction of its own, waited for), then proves ONE transaction: the vault retires, the successor is created with the settings and the whole balance. The retired note and the successor's first notes are sealed to the members who stay; any member who stays then discloses the successor.",
           "signs": "nothing on chain; the approvals are verified inside the proof",
           "reveals": [
             {
@@ -931,6 +931,7 @@
           ],
           "evidence": [
             "module/tests/lez_msig_private_e2e.nim",
+            "module/tests/msig_rotation_seam_test.nim",
             "programs/lez-msig/lez04/host/tests/v04_rotation.rs"
           ]
         }
@@ -962,6 +963,13 @@
           "why": "rotation-unsupported: that program predates rotation; its members move by D11's migration",
           "evidence": [
             "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "what": "a seal of a group secret under the successor's key by anyone but the proposer, or a rival record for the same key",
+          "why": "counted by no one: only the proposer's seals and record count, read in canonical order",
+          "evidence": [
+            "module/tests/msig_rotation_test.nim"
           ]
         }
       ],
@@ -1012,6 +1020,10 @@
         {
           "kind": "test",
           "path": "programs/lez-msig/lez04/host/tests/v04_rotation.rs"
+        },
+        {
+          "kind": "test",
+          "path": "module/tests/msig_rotation_seam_test.nim"
         }
       ],
       "unverified": [

@@ -477,18 +477,30 @@ removing a member is a rotation (`coordination/msig_rotation.nim`):
   - `A'` derives from `(P, ck', GMS')`.
 
   The check gates signing, never counting (the driver's `successorCheck`, set by the host), so a
-  client that cannot check still folds the room.
-- **Settling.** `coordinate_submit` sends the `Execute` through the prover's `rotate` mode. The
+  client that cannot check still folds the room. The member who leaves holds no copy of GMS', so
+  their client checks the record and the seals only, and may approve their own removal: every member
+  who stays checked the successor (the proposer by proposing), and a 2-of-2 can remove one.
+  Only the proposer's seals count, as only theirs open, so a seal anyone else publishes under `ck'`
+  blocks nothing. The room reads records in canonical order, and once a `Rotate` names `ck'` only a
+  record by its proposer counts, so a rival record for the same key changes no one's fold.
+- **The threshold after.** The person may choose it. Otherwise it is kept while the approvers who
+  stay still weigh enough, and lowered to their whole weight when they do not (a 2-of-2 removing one
+  becomes 1 of 1), which the room and the card say.
+- **Settling.** `coordinate_submit` sends the `Execute` (or, under a time lock, the `ExecuteQueued`
+  once the lock ends; the `Queue` before it is an ordinary instruction) through the prover's `rotate` mode. The
   prover sweeps the old fee account into the successor's in a transaction of its own, and waits for
   the zone to include it. Then it proves the rotation, and answers the retired note, the
   successor's first note and its fee note. If the rotation then fails, the answer still carries the
-  sweep's notes, so the successor's fee note reaches the members who stay and a retry pays from it.
+  sweep's notes and whether the zone included the sweep: only then are they learned, so the
+  successor's fee note reaches the members who stay and a retry pays from it. A sweep sent but not
+  seen included is learned by no one (a scan finds it once it lands).
   The settlement is final once the old account's note is the retired record naming that successor.
-- **After.** The settling member's client:
-  - seals the retired note and the swept fee note to the members who stay only;
-  - seals the successor's notes under `ck'` through the successor's own seam;
-  - discloses the successor as the room's account, with the old create key in its `lineage`, so
-    each member's approval key for it is the one they already hold.
+- **After.** The settling member's client seals the retired note and the swept fee note to the
+  members who stay only, and the successor's notes under `ck'` through the successor's own seam.
+  Then any member who stays discloses the successor, from the room, once its first note is there
+  (`successorDisclosuresDue`, on every tick; idempotent), with the old create key in its `lineage`, so
+  each member's approval key for it is the one they already hold. A note that arrives late, or a
+  settling client that restarted, does not lose it.
 
   The room's change fold applies a final `Rotate`'s changes as it applies a config change's, so the
   member who left is re-keyed out by the same path as an executed removal (F-16). The old account

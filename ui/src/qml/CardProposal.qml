@@ -1090,7 +1090,8 @@ ColumnLayout {
                 : parent.a.kind === "rotate"
                   ? qsTr("Removes %1 by rotating the multisig").arg(parent.rot && (parent.rot.leaving || []).length > 0
                         ? parent.rot.leaving.join(", ")
-                        : (parent.a.changes || []).map(function (c) { return parent.abbr(c.key); }).join(", "))
+                        : (parent.a.changes || []).filter(function (c) { return c.change === "remove-member"; })
+                              .map(function (c) { return parent.abbr(c.key); }).join(", "))
                 : ""
             color: parent.m.error ? Theme.palette.error : Theme.palette.text
             font.pixelSize: MusterStyle.cardBody

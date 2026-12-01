@@ -49,6 +49,9 @@
 ## re-keys her out; the remaining two pay from the successor; an outsider's late deposit to the
 ## retired address is swept forward. On the deployed program (which predates rotation) the prover
 ## refuses a rotation: its multisigs move by migration (D11).
+## 14. on the successor, a time lock: a 2-of-2 removes Bob, who approves his own removal; the threshold
+## falls to 1 of 1; the rotation is queued as an ordinary instruction and executed, after the lock, as
+## a rotation; the second successor holds everything.
 
 import std/[os, json, strutils, sequtils, times, options, httpclient]
 import stint
@@ -519,11 +522,9 @@ if v04:
     doAssert groupSecretOf(r13.carol.roomEvents(), room3CarolKs, r13.topic, rot.createKey).isNone, "Carol holds no new secret"
     let gms2 = groupSecretOf(r13.bob.roomEvents(), bobKs, r13.topic, rot.createKey).get
     doAssert groupSecretOf(r13.alice.roomEvents(), aliceKs, r13.topic, rot.createKey).get == gms2
-    let carolSays = liveContribute(r13.carol, room3CarolKs, driverFor13(2), rot.intentId, "", "", bindCtx(), uint64(epochTime()))
-    doAssert carolSays.startsWith("refused"), "Carol cannot check the successor, and signs nothing: " & carolSays
     doAssert liveContribute(r13.bob, bobKs, driverFor13(1), rot.intentId, "", "", bindCtx(), uint64(epochTime())) == "executable"
     echo "    Alice proposed removing Carol: the new secret sealed to Alice and Bob only; Bob re-derived ",
-         rot.successor[0 ..< 8], "… and approved; Carol could not OK"
+         rot.successor[0 ..< 8], "… and approved OK"
 
     # ── Bob settles: the fee sweep, then ONE transaction retires the vault and moves it ──
     let succCer = ceremonyOf(r13.alice.roomEvents(), r13.topic, rot.createKey).get
@@ -670,5 +671,76 @@ if v04:
     echo "    an outsider's 700 to the retired address, swept forward by ", (if si == 0: "Alice" else: "Bob"),
          "'s client; nothing more to sweep after OK"
     echo "13. removing a member rotated the private multisig: vault and fee account to a successor Carol cannot open OK"
+
+    # ── 14. a time-locked 2-of-2 removes a member: queued, then executed as a rotation ──
+    # The successor is Alice and Bob, 2 of 2. With a time lock, the rotation's Queue is an ordinary
+    # instruction and only its ExecuteQueued goes to the prover's rotate mode; the threshold falls
+    # to what fits (1 of 1), and Bob, who leaves, approves his own removal.
+    proc settle14(i: int, seamI: MsigPrivate, d: LezMsigDriver, id: string): Finality =
+      seamI.refresh13(i)
+      let st = LezMsigSettlement(settlementFor(d, seamI, Account(chain: Chain, form: afPublic, id: "")))
+      var contribs: seq[SettleContribution]
+      for e in r13.alice.roomEvents():
+        let p = e.key.split('/')
+        if p.len >= 4 and p[0] == "intent" and p[1] == id and p[2] == "sig":
+          contribs.add (contributor: p[3], bytes: hexToBytes(e.value))
+      let asm2 = st.assemble(d, effectFromJson(effectJsonOf(r13.alice.roomEvents(), id)), contribs)
+      doAssert asm2.ok, asm2.error & ": " & asm2.detail
+      let txRef = st.submit(asm2.tx, kss[i])
+      let until = epochTime() + 900
+      while true:
+        result = st.watch(txRef)
+        if result.status != fsPending or epochTime() > until: break
+        sleep(2000)
+    block:
+      for i in 0 .. 1: succ[i].refresh13(i)
+      # eight private transactions have spent most of the first top-up: Alice tops it up
+      let tu = succ[0].topUp(50_000_000.u128)
+      doAssert tu.ok, tu.error
+      waitFor("the successor's top-up", proc(): bool = succ[0].included(tu.hash))
+      doAssert succ[0].failure(tu.hash) == "", succ[0].failure(tu.hash)
+      for i in 0 .. 1: succ[i].refresh13(i)
+      inc seqNo
+      let lockP = newMsigProposal(r13.alice.roomEvents(), aliceKs, dSucc, succ[0].readMsig(@[]).state,
+                                  MsigAction(kind: akConfig, changes: @[MsigChange(kind: ccSetTimelock, timelockMs: 60_000)]),
+                                  uint64(epochTime() * 1000) + 3_600_000)
+      let (lockId, _) = liveMsigPropose(r13.alice, aliceKs, driverFor13(0), policySucc, dSucc, lockP, int64(epochTime()), seqNo, bindCtx())
+      poll13()
+      doAssert liveContribute(r13.bob, bobKs, driverFor13(1), lockId, "", "", bindCtx(), uint64(epochTime())) == "executable"
+      let fl = settle14(0, succ[0], dSucc, lockId)
+      doAssert fl.status == fsFinal, $fl
+      r13.alice.publish(finalEvent(lockId))
+      poll13()
+      for i in 0 .. 1: succ[i].refresh13(i)
+      doAssert succ[1].readMsig(@[]).state.config.timelockMs == 60_000, "a one-minute time lock"
+    let bobKey = config13.members[1].key
+    let stS = succ[0].readMsig(@[]).state
+    let (k14, lowered) = rotationThreshold(stS.config, @[bobKey])
+    doAssert (k14, lowered) == (1'u32, true), "a 2-of-2 removing one falls to 1 of 1"
+    inc seqNo
+    let dS2 = LezMsigDriver(driverFor13(0)(policySucc))
+    let rot14 = proposeRotation(r13.alice, aliceKs, driverFor13(0), policySucc, dS2, stS, rotationChanges(@[bobKey], k14),
+                                uint64(epochTime() * 1000) + 3_600_000, int64(epochTime()), seqNo, bindCtx(),
+                                proc(g, c: seq[byte]): seq[byte] = succ[0].deriveWith(g, c))
+    poll13()
+    doAssert liveContribute(r13.bob, bobKs, driverFor13(1), rot14.intentId, "", "", bindCtx(), uint64(epochTime())) == "executable",
+      "Bob, who leaves, approves his own removal"
+    let rec14 = rotationRecords(r13.alice.roomEvents()).filterIt(it.createKey == rot14.createKey)[0]
+    let cer14 = ceremonyOf(r13.alice.roomEvents(), r13.topic, rot14.createKey).get
+    let gms3 = groupSecretOf(r13.alice.roomEvents(), aliceKs, r13.topic, rot14.createKey).get
+    let succ2 = seam(0, rotProgram, gms3, hexToBytes(rot14.createKey), cer14)
+    succ[0].successorFor = proc(ck: seq[byte]): MsigPrivate = succ2
+    succ[0].onRetired = proc(n: int, note: seq[byte], feeN: int, feeNote: seq[byte], hash: string) =
+      r13.alice.publishRetired(aliceKs, rec14, n, note, feeN, feeNote, hash)
+    let started = epochTime()
+    let f14 = settle14(0, succ[0], dS2, rot14.intentId)
+    doAssert f14.status == fsFinal, $f14
+    succ2.refresh13(0)
+    let rd14 = succ2.readMsig(@[])
+    doAssert rd14.found and rd14.state.config.members.len == 1 and rd14.state.config.threshold == 1 and
+             rd14.balance == 3800.u128 + 700.u128, "the second successor: Alice alone, 1 of 1, the whole 4500"
+    doAssert succ[0].readMsig(@[]).retired, "the first successor is retired in turn"
+    echo "14. a time-locked 2-of-2 removed Bob: queued as an ordinary instruction, then executed as a rotation, ",
+         int(epochTime() - started), " s; Alice alone, 1 of 1, holds the whole 4500 OK"
 
 echo "lez_msig_private_e2e: all passed"

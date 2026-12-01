@@ -9,10 +9,11 @@
 ##     member who leaves, never to the program), derives the successor A' from (program, ck', GMS')
 ##     through the prover, records it (`lmsig/<ck>/rotate/<ck'>`, msig_room), then proposes the
 ##     Rotate. Proposing is the proposer's own approval;
-##   * approving (`successorRefusal`, the driver's `successorCheck`): every approver's client
-##     re-derives A' from the GMS' sealed to it, and refuses to sign unless it is the one the
+##   * approving (`successorRefusal`, the driver's `successorCheck`): every approver's client who
+##     stays re-derives A' from the GMS' sealed to it, and refuses to sign unless it is the one the
 ##     proposal names, the record agrees, and the secret was sealed to exactly the members who stay
-##     (invariant 1: re-derive, refuse on mismatch). The program cannot check this: an A' only its
+##     (invariant 1: re-derive, refuse on mismatch). The member who leaves holds no copy, so their
+##     client checks the record and the seals only, and may approve their own removal. The program cannot check this: an A' only its
 ##     proposer could derive would hand the vault to an account no one else could operate;
 ##   * after it lands (`publishRetired`, `successorAccount`): the retired note and the swept fee
 ##     note go to the members who stay, the successor's first notes too (its own seam), and the
@@ -51,6 +52,16 @@ proc rotationChanges*(removed: seq[seq[byte]], threshold = 0'u32): seq[MsigChang
   ## "Remove these members", and optionally a new threshold, as the rotation's changes.
   for k in removed: result.add MsigChange(kind: ccRemoveMember, removed: k)
   if threshold > 0: result.add MsigChange(kind: ccSetThreshold, threshold: threshold)
+
+proc rotationThreshold*(config: MsigConfig, removed: seq[seq[byte]], asked = 0'u32): tuple[threshold: uint32, lowered: bool] =
+  ## The threshold a rotation that removes `removed` sets: `asked` when the person chose one; else
+  ## 0 (kept as it is) while the approvers who stay still weigh enough, and otherwise their whole
+  ## weight, the most that fits (`lowered`): a 2-of-2 removing one becomes a 1-of-1, never a
+  ## rotation the program refuses.
+  if asked > 0: return (asked, false)
+  let stay = config.members.filterIt(it.key notin removed)
+  let w = approvalWeight(config, stay.mapIt(it.key))
+  if config.threshold > w: (w, true) else: (0'u32, false)
 
 proc recordFor*(events: seq[Event], room: string, a: LezMsigAccount, newConfig: MsigConfig,
                 author, createKey, successor: string): MsigRotation =
@@ -140,16 +151,26 @@ proc successorRefusal*(events: seq[Event], ks: Keystore, room: string, a: LezMsi
     recKeys.add k
   if sorted(keys) != sorted(recKeys): return "the record's members are not the ones the rotation leaves"
   if keyOwner(events, room, p.proposer) != r.author: return "the record was not written by the rotation's proposer"
-  # the new secret went to exactly the members who stay: no copy to anyone else
+  # the new secret went to exactly the members who stay: no copy to anyone else. Only the
+  # proposer's seals count, as only theirs open (groupSecretOf): a seal anyone else publishes
+  # under the successor's key carries a secret of their own, and blocks nothing
   var sealedTo: seq[string]
   for e in events:
     let k = e.key.split('/')
     if k.len == 4 and k[0] == "lmsig" and k[1] == ck2 and k[2] == "gms":
-      sealedTo.add k[3].toLowerAscii()
+      var author = ""
+      try: author = parseJson(e.value){"author"}.getStr().toLowerAscii()
+      except CatchableError: discard
+      if author == r.author: sealedTo.add k[3].toLowerAscii()
   for who in sealedTo:
     if who notin r.members: return "the successor's group secret was sealed to someone who does not stay (" & who[0 ..< 8] & "…)"
   for who in r.members:
     if who notin sealedTo: return "the successor's group secret was not sealed to " & who[0 ..< 8] & "…, who stays"
+  # a member the rotation removes holds no copy of the new secret, so cannot derive the successor;
+  # the members who stay can, and each checks before signing (the proposer first, by proposing),
+  # so the one who leaves may approve their own removal: a 2-of-2 can then remove one
+  let mine = ks.lezMemberKey(myMsigLabel(ks, a))
+  if p.action.changes.anyIt(it.kind == ccRemoveMember and it.removed == mine): return ""
   let gms2 = groupSecretOf(events, ks, room, ck2)
   if gms2.isNone: return "you hold no copy of the successor's group secret: only the members who stay can check it"
   var derived: seq[byte]
@@ -189,6 +210,43 @@ proc retiredAccounts*(events: seq[Event], room: string): seq[tuple[account: LezM
     if not ok or not a.private: continue
     let r = rotationOf(events, room, a)
     if r.isSome: result.add (a, r.get.rot)
+
+proc successorDisclosuresDue*(events: seq[Event], ks: Keystore, room: string): seq[RoomAccount] =
+  ## D19: the successors THIS member's client discloses now. For each disclosed private lez-msig a
+  ## rotation retired (the room saw it final, or the newest note of it this member reads is the
+  ## retired record naming that successor), whose successor is not disclosed yet, when this
+  ## member stayed and reads the successor's first note. Any member who stayed may do it, on every
+  ## tick, so neither a note that arrives late nor a client that restarted loses it; a disclosure
+  ## already in the room makes it nothing (two that race fold as one account disclosed by both).
+  let me = memberId(ks)
+  let accts = reduceAccounts(events)
+  let disclosed = accts.mapIt(it.address.toLowerAscii())
+  let recs = rotationRecords(events)
+  for ra in accts:
+    if ra.family notin [LezMsigFamily, LezMsigPrivateFamily]: continue
+    let (ok, a, _) = lezMsigAccountOf(ra.chain, ra.address, ra.config)
+    if not ok or not a.private: continue
+    let ck = hexOf(a.createKey)
+    for rec in recs:
+      if rec.parent != ck or me notin rec.members or rec.successor in disclosed: continue
+      var rotated = false
+      let fin = rotationOf(events, room, a)
+      if fin.isSome: rotated = fin.get.rot.createKey == rec.createKey
+      else:
+        let ln = latestNote(events, ks, room, ck, rec.members)
+        if ln.found:
+          try:
+            let rt = noteRetired(decodeNote(ln.note), a.program)
+            rotated = rt.isSome and hexOf(rt.get.successor) == rec.successor
+          except CatchableError: discard
+      if not rotated: continue
+      let sn = latestNote(events, ks, room, rec.createKey)
+      if not sn.found: continue
+      var st: Option[MsigState]
+      try: st = noteState(decodeNote(sn.note), a.program)
+      except CatchableError: continue
+      if st.isNone: continue
+      result.add successorDisclosure(successorAccount(rec, a, st.get), ra.label)
 
 proc sweepSteward*(rot: MsigRotation): string =
   ## The client that watches a retired vault for late deposits and sweeps them: the lowest room
