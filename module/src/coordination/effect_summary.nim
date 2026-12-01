@@ -193,6 +193,17 @@ proc effectSummary*(effectJson: string, label: proc (who: string): string = nil,
     of msigbytes.akCancel:
       return EffectSummary(kind: "policy", text: "cancel LEZ multisig proposals at nonce " &
         p.action.nonces.mapIt($it).join(", ") & tail)
+    of msigbytes.akRotate:
+      # D19 (exo-3dc): the changes, then the vault moves to a successor under a new group secret
+      var leaving, parts: seq[string]
+      for c in p.action.changes:
+        if c.kind == msigbytes.ccRemoveMember: leaving.add short(msigbytes.hexOf(c.removed))
+        else: parts.add msigbytes.changeJson(c){"change"}.getStr()
+      return EffectSummary(kind: "policy", text: "rotate the LEZ multisig" &
+        (if leaving.len > 0: ": " & leaving.join(", ") & " leaves" else: "") &
+        (if parts.len > 0: "; also " & parts.join(", ") else: "") &
+        "; its queue is cancelled, and the vault moves to a new account " & short(msigbytes.hexOf(p.action.successor)) &
+        " under a new group secret" & tail)
   of "btc-spend":
     return btcSummary(j)
   of "monero-multisig-spend":

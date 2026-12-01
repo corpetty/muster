@@ -34,6 +34,9 @@ proc actionCost(a: MsigAction, members: int): uint64 =
   of akTransfer, akCancel: 0'u64
   of akConfig: ConfigPerMember * uint64(members) + ConfigPerChange * uint64(a.changes.len)
   of akCall: CallAllowance
+  of akRotate:
+    # D19: the config change, a handover message carrying the state, and the balance read and moved
+    2 * ConfigPerMember * uint64(members) + ConfigPerChange * uint64(a.changes.len) + 2 * StepBase
 
 proc gasLimitFor*(op: MsigInstruction, members: int): uint64 =
   ## The gas limit a step declares: the model plus an eighth and a fixed headroom, capped at the
@@ -53,6 +56,8 @@ proc gasLimitFor*(op: MsigInstruction, members: int): uint64 =
         actionCost(op.proposal.action, members)
     of ikSpend:
       StepBase + PerMember * uint64(members) + sigs(op.spendApprovals, none MsigSigned)
+    of ikSweep:
+      2 * StepBase                     # D19: read the retired account's balance and forward it
   min(model + model div 8 + Headroom, MaxGasExec)
 
 proc maxFeeFor*(gasLimit: uint64, wireBytes: int, baseFeeCeiling: uint64): uint64 =

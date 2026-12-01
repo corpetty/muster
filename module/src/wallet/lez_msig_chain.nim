@@ -62,7 +62,7 @@ proc msigShards*(program, account: seq[byte], ins: MsigInstruction): seq[LezShar
   result = @[LezShard(account: account, program: program)]
   proc pay(to: seq[byte]): seq[LezShard] = @[nativeShard(account), nativeShard(to)]
   case ins.kind
-  of ikCreate, ikQueue: discard
+  of ikCreate, ikQueue, ikSweep: discard
   of ikSpend: result.add pay(ins.spend.to)
   of ikExecute, ikExecuteQueued:
     let a = ins.proposal.action
@@ -70,7 +70,7 @@ proc msigShards*(program, account: seq[byte], ins: MsigInstruction): seq[LezShar
     of akTransfer: result.add pay(a.to)
     of akCall:
       for r in a.rows: result.add LezShard(account: r.account, program: r.program)
-    of akConfig, akCancel: discard
+    of akConfig, akCancel, akRotate: discard   # a rotation is private only (D19): its prover builds the rest
 
 proc msigActors*(program, account: seq[byte], ins: MsigInstruction): seq[LezActor] =
   ## LEZ v0.4 (roadmap M3): the public actors a transaction declares, as the program's v0.4 host
@@ -78,7 +78,7 @@ proc msigActors*(program, account: seq[byte], ins: MsigInstruction): seq[LezActo
   ## touches. A call's rows are each an actor, its target first.
   result = @[LezActor(account: account, program: program)]
   case ins.kind
-  of ikCreate, ikQueue: discard
+  of ikCreate, ikQueue, ikSweep: discard
   of ikSpend: result.add @[nativeActor(account), nativeActor(ins.spend.to)]
   of ikExecute, ikExecuteQueued:
     let a = ins.proposal.action
@@ -86,7 +86,7 @@ proc msigActors*(program, account: seq[byte], ins: MsigInstruction): seq[LezActo
     of akTransfer: result.add @[nativeActor(account), nativeActor(a.to)]
     of akCall:
       for r in a.rows: result.add LezActor(account: r.account, program: r.program)
-    of akConfig, akCancel: discard
+    of akConfig, akCancel, akRotate: discard   # a rotation is private only (D19): its prover builds the rest
 
 proc msigAdmission*(program, createKey: seq[byte], ins: MsigInstruction): seq[LezEvidence] =
   ## v0.4: a Create on a public PDA no one has used yet is admitted by evidence that it is the PDA
