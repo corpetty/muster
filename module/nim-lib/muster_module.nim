@@ -1374,8 +1374,8 @@ proc lezPump() =
       of lpSettle:
         let f = p.settle.watch(p.txRef)
         # through the platform the room hears of it only once the sender broadcast: the
-        # hash, never the marker (exo-d4d.5)
-        let chainRef = (if p.settle of LezMsigSettlement: LezMsigSettlement(p.settle).chainRefOf(p.txRef)
+        # hash, never the marker (exo-d4d.5); of a private lez-msig's, nothing (exo-421c)
+        let chainRef = (if p.settle of LezMsigSettlement: LezMsigSettlement(p.settle).roomRefOf(p.txRef)
                         else: resolvedRef(p.txRef))
         if not p.submitted and chainRef.len > 0:
           p.session.publish(submitEvent(p.intentId, chainRef = chainRef))
@@ -5039,12 +5039,15 @@ proc musterCoordinateSubmit(intentId: string): string =
     return $(%*{"id": intentId, "state": intentState(gSession.roomEvents(), driverFor, intentId),
                 "onchain": "awaiting-approval", "relayer": tx.frm.id,
                 "detail": "approve it in the Logos Signer"})
-  gSession.publish(submitEvent(intentId, chainRef = txRef.id))
+  # a private lez-msig's room events name no transaction: its hash would let room members
+  # outside the multisig find the multisig on chain (exo-421c); its members read it sealed
+  let roomRef = (if st of LezMsigSettlement: LezMsigSettlement(st).roomRefOf(txRef) else: txRef.id)
+  gSession.publish(submitEvent(intentId, chainRef = roomRef))
   # Observe finality from the chain (never asserted), within SubmitWatchS of wall clock and
   # one read's budget (exo-14f): a slow, unreachable or hung node reports "pending" rather
   # than holding the module thread.
   let fin = st.watchWithin(txRef, SubmitWatchS)
-  if fin.status == fsFinal: gSession.publish(finalEvent(intentId, chainRef = txRef.id))
+  if fin.status == fsFinal: gSession.publish(finalEvent(intentId, chainRef = roomRef))
   elif fin.status == fsPending:
     # Not final within ~4s (a block to come: a LEZ Execute, a Bitcoin confirmation, a slow
     # EVM node): the pump keeps watching and publishes final when the chain says so (exo-59c;

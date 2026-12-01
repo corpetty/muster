@@ -13,6 +13,7 @@
 ## EpochCrypto→native chat, and this layer is unchanged (both are interfaces).
 
 import std/[json, sequtils, sets, tables, times]
+from std/strutils import split
 import ../transport/transport
 import ../crypto/conversation
 import ../crypto/binding
@@ -68,10 +69,30 @@ proc hexOf(b: openArray[byte]): string =
   const d = "0123456789abcdef"
   for x in b: result.add d[int(x shr 4)]; result.add d[int(x and 0x0f)]
 
+# ── padded frame classes (exo-421c) ─────────────────────────────────────────────
+# A frame's size is all a store node reads of it besides its timing. For most events that
+# says little; for a private lez-msig's note frames it said what they carry and how the
+# multisig's state grew (a member added, a limit, the queue). So a frame of a padded class is
+# padded to that class's one fixed size, inside the seal, before it is sealed: every note and
+# fee-note frame has the same length. The padding is transport framing, like the JSON: it is
+# not in the event, its id or its signatures, and a client that predates it ignores the field.
+const
+  NoteFrameBytes* = 26 * 1024
+    ## a lez-msig note or fee-note frame's plaintext envelope: its event's value is already a
+    ## fixed size (msig_room.NoteSealBytes, sealed), so this covers its key, its signatures
+    ## and up to about eighteen heads in `after`; more is rounded up to the next multiple
+
+proc framePadOf*(key: string): int =
+  ## The fixed size a frame carrying an event with this key is padded to; 0: not padded.
+  ##   lmsig/<ck>/note/<n>/<who>, lmsig/<ck>/feenote/<n>/<who>   NoteFrameBytes
+  let p = key.split('/')
+  if p.len == 5 and p[0] == "lmsig" and p[2] in ["note", "feenote"]: NoteFrameBytes else: 0
+
 proc encodeEvent(e: Event): seq[byte] =
   ## Wire form of an event, inside the sealed envelope. JSON is fine here — the
   ## bytes are encrypted, and the event's canonical identity (content address) is
-  ## recomputed on ingest, so this is transport framing, not the signed form.
+  ## recomputed on ingest, so this is transport framing, not the signed form. A padded
+  ## class (framePadOf) is padded to its fixed size with a "pad" field decodeEvent ignores.
   var ps = newJArray()
   for p in e.parents: ps.add %p
   var j = %*{"parents": ps, "key": e.key, "value": e.value}
@@ -82,6 +103,15 @@ proc encodeEvent(e: Event): seq[byte] =
     for a in e.after: af.add %a
     j["after"] = af
   if e.afterSig.len > 0: j["afterSig"] = %e.afterSig
+  let size = framePadOf(e.key)
+  if size > 0:
+    const PadField = 9                    # `,"pad":""`, compact JSON
+    let bare = len($j) + PadField
+    var target = size
+    while target < bare: target += size   # larger than the class: the next multiple, never cut
+    var pad = newString(target - bare)
+    for i in 0 ..< pad.len: pad[i] = ' '
+    j["pad"] = %pad
   toBytes($j)
 
 proc decodeEvent(b: seq[byte]): Event =

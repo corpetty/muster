@@ -10,7 +10,8 @@
 ##   4. settlement's Queue and ExecuteQueued carry whole-minute at_ms, in that order;
 ##   5. the live e2e's spend waits out a period too close to its end (exo-5ed);
 ##   6. a private Queue's at_ms leaves time for its proof (exo-30b): the proof commits to it, so
-##      it is chosen before proving, from the proving budget, still a whole minute.
+##      it is chosen before proving, from the proving budget, still a whole minute;
+##   7. a private multisig's submit and final events name no transaction (exo-421c).
 ## Needs the secp closure + libsodium.
 
 import std/[json, options, sequtils, strutils]
@@ -264,5 +265,20 @@ block:
   let xi = decodeInstruction(hexToBytes(parseJson(x.tx.payload)["op"].getStr()))
   doAssert xi.kind == ikExecuteQueued and xi.atMs == executeQueuedAtMs(priv.now) and xi.atMs >= pq.atMs + lockMs
 echo "6. a private Queue's at_ms leaves its proof time (a whole minute, pessimistic, refused up front when the lock no longer fits) OK"
+
+# ── 7. what the room's submit and final events name (exo-421c) ─────────────────
+block:
+  let tx = "ab".repeat(32)
+  let pub = LezMsigSettlement(settlementFor(drv, FakeChain(chain: Chain, program: program, state: st, now: now0),
+                                            Account(chain: Chain, form: afPublic, id: "")))
+  doAssert pub.roomRefOf(TxRef(chain: Chain, id: tx)) == tx, "public: the hash, which the chain names anyway"
+  let priv = LezMsigSettlement(settlementFor(drv, FakePriv(chain: Chain, program: program, state: st, now: now0,
+                                                           noteN: -1, feeNoteN: -1),
+                                             Account(chain: Chain, form: afPublic, id: "")))
+  doAssert priv.roomRefOf(TxRef(chain: Chain, id: "job:7")) == "", "private: nothing, not even the prover's job"
+  doAssert priv.roomRefOf(TxRef(chain: Chain, id: tx)) == ""
+  doAssert submitEvent("0x01", chainRef = priv.roomRefOf(TxRef(chain: Chain, id: tx))).value == "1"
+  doAssert finalEvent("0x01", chainRef = priv.roomRefOf(TxRef(chain: Chain, id: tx))).value == "1"
+echo "7. a private multisig's room events name no transaction; a public one's name its hash OK"
 
 echo "lez_msig_defaults_test: all passed"

@@ -551,6 +551,11 @@ author-signed, and only the opener's counts:
   `lmsig/<ck>/note/0/<member>`. It then discloses the account with placement `private`.
 - After every later transaction the chain includes, the member who sent it seals note `n+1`.
   Only one transaction can spend note `n` (its nullifier), so each number has one note.
+- What is sealed is the note, its transaction's hash and (v0.4) the deposits' cursor, padded to
+  one size, and the frame carrying it is padded to one size too (exo-421c,
+  `lez-msig-guarantees.md` C1, C9). A room member outside the multisig learns neither which
+  transactions are the multisig's nor how its state grows, and a private multisig's submit and
+  final events name no transaction. Events from before keep the hash in clear; both forms read.
 
 Every member reads the multisig from the newest note. No one scans the chain, and anyone else in
 the room holds no copy. A member holding the GMS checks the disclosed address through the

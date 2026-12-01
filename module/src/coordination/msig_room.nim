@@ -355,10 +355,18 @@ proc liveMsigSpend*(s: CoordinationSession, ks: Keystore, driverFor: DriverFor, 
 ## note to every member, so each can propose and execute next without scanning the chain.
 ##   lmsig/<ck>/gms/<who>        the group secret, sealed to <who>; only the opener's counts
 ##   lmsig/<ck>/note/<n>/<who>   the note after the n-th transaction (0 is Create), sealed to
-##                               <who>, with the transaction's hash; only a member's counts
+##                               <who> with the transaction's hash and the deposits' cursor;
+##                               only a member's counts
 ##   lmsig/<ck>/feenote/<n>/<who> on LEZ v0.4, the group fee account's n-th note (D17), sealed
 ##                               the same way: every transaction pays its fee from it, and a
 ##                               top-up changes it alone, so it is numbered on its own (exo-05f)
+##
+## A note event's form (exo-421c). Since 2026-12-01 ("v": 2) the hash and the cursor travel
+## INSIDE the seal, beside the note, and what is sealed is padded to NoteSealBytes: a room member
+## the note is not sealed to learns neither which transactions on chain are the multisig's nor
+## how large its state is, and every note frame is one size to the store node (session.nim,
+## framePadOf). Before it (no "v"), the hash and the cursor rode in clear beside a seal of the
+## note alone. The room log is append-only, so `latestNote` reads both forms.
 
 proc ceremonyOf*(events: seq[Event], room, createKey: string): Option[MsigCeremony] =
   for c in ceremonies(events, room):
@@ -386,10 +394,58 @@ proc sealGroupSecretTo*(s: CoordinationSession, ks: Keystore, createKey: string,
   s.publishAuthored(ks, Event(key: "lmsig/" & createKey.toLowerAscii() & "/gms/" & who.toLowerAscii(), value: $(%*{
     "author": memberId(ks), "sealed": hx(sealTo(encIdentityFromBytes(unhx(who)).x, gms))})))
 
+const NoteSealBytes* = 12 * 1024
+  ## What a note event seals, padded: the largest state the program allows (32 members, 16 call
+  ## targets, 8 limits of 32 signers, 8 usage rows, 16 queued; about 11.5 KB as a note) with its
+  ## hash and cursor fits. Anything larger is padded to the next multiple, never cut.
+const NoteForm = 2                ## the event's "v": the hash and cursor sealed (exo-421c)
+
+proc be(b: var seq[byte], x: uint64, n: int) =
+  for i in countdown(n - 1, 0): b.add byte((x shr (8 * i)) and 0xff)
+
+proc notePlain*(note: seq[byte], hash, cursor: string): seq[byte] =
+  ## What a note event seals: u16 hash length ‖ hash ‖ u16 cursor length ‖ cursor ‖ u32 note
+  ## length ‖ note, all big-endian, then zeros up to a multiple of NoteSealBytes.
+  if hash.len > 0xffff or cursor.len > 0xffff: raise newException(ValueError, "a note's hash or cursor is too long")
+  result.be(uint64(hash.len), 2)
+  for c in hash: result.add byte(c)
+  result.be(uint64(cursor.len), 2)
+  for c in cursor: result.add byte(c)
+  result.be(uint64(note.len), 4)
+  result.add note
+  var size = NoteSealBytes
+  while size < result.len: size += NoteSealBytes
+  result.setLen(size)
+
+proc openNotePlain*(b: openArray[byte]): tuple[note: seq[byte], hash, cursor: string] =
+  ## `notePlain` read back; raises on anything that does not parse.
+  var i = 0
+  template need(n: int) =
+    if n < 0 or i + n > b.len: raise newException(ValueError, "a truncated note")
+  proc rd(b: openArray[byte], i: var int, n: int): uint64 =
+    for k in 0 ..< n: result = (result shl 8) or uint64(b[i + k])
+    i += n
+  need(2)
+  let hl = int(rd(b, i, 2))
+  need(hl)
+  for k in 0 ..< hl: result.hash.add char(b[i + k])
+  i += hl
+  need(2)
+  let cl = int(rd(b, i, 2))
+  need(cl)
+  for k in 0 ..< cl: result.cursor.add char(b[i + k])
+  i += cl
+  need(4)
+  let nl = int(rd(b, i, 4))
+  need(nl)
+  result.note = @(b[i ..< i + nl])
+
 proc sealNoteTo*(s: CoordinationSession, ks: Keystore, createKey: string, n: int, note: seq[byte], hash, who: string,
                  kind = "note", cursor = "") =
-  var v = %*{"author": memberId(ks), "hash": hash, "sealed": hx(sealTo(encIdentityFromBytes(unhx(who)).x, note))}
-  if cursor.len > 0: v["cursor"] = %cursor
+  ## Seal the note, with the transaction's hash and the deposits' cursor, to `who` alone: nothing
+  ## about it is in clear in the room but its number and who sent it (exo-421c).
+  let v = %*{"author": memberId(ks), "v": NoteForm,
+             "sealed": hx(sealTo(encIdentityFromBytes(unhx(who)).x, notePlain(note, hash, cursor)))}
   s.publishAuthored(ks, Event(key: "lmsig/" & createKey.toLowerAscii() & "/" & kind & "/" & $n & "/" & who.toLowerAscii(),
                               value: $v))
 
@@ -398,7 +454,7 @@ proc publishNote*(s: CoordinationSession, ks: Keystore, c: MsigCeremony, n: int,
   ## Seal the multisig's new note (`kind` "note"), or its fee account's ("feenote", LEZ v0.4), to
   ## every member after the chain included `hash`: to `members` (the members now, exo-0d3.13), or
   ## the ceremony's when none are given. `cursor` (v0.4) is where the next transaction collects
-  ## deposits from outside the group: a position in the zone's public stream, so it rides in clear.
+  ## deposits from outside the group: sealed beside the note and the hash (exo-421c).
   for m in (if members.len > 0: members else: c.members):
     s.sealNoteTo(ks, c.createKey, n, note, hash, m, kind, cursor)
 
@@ -421,6 +477,11 @@ proc latestNote*(events: seq[Event], ks: Keystore, room, createKey: string,
       let j = parseJson(e.value)
       let author = j{"author"}.getStr().toLowerAscii()
       if author notin (if authors.len > 0: authors else: c.get.members): continue
-      let note = ks.sealOpen(unhx(j{"sealed"}.getStr()))
-      result = (true, n, note, j{"hash"}.getStr(), j{"cursor"}.getStr())
+      let opened = ks.sealOpen(unhx(j{"sealed"}.getStr()))
+      if j{"v"}.getInt(1) >= NoteForm:
+        let o = openNotePlain(opened)
+        result = (true, n, o.note, o.hash, o.cursor)
+      else:
+        # before exo-421c: the hash and cursor in clear, the note sealed alone
+        result = (true, n, opened, j{"hash"}.getStr(), j{"cursor"}.getStr())
     except CatchableError: discard

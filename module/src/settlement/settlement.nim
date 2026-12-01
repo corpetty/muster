@@ -730,6 +730,15 @@ proc chainRefOf*(s: LezMsigSettlement, r: TxRef): string =
   if c != nil and c of MsigPrivate and r.id.startsWith("job:"): MsigPrivate(c).txHashOf(r.id)
   else: r.id
 
+proc roomRefOf*(s: LezMsigSettlement, r: TxRef): string =
+  ## What the room's submit and final events say the settlement is looked up by. A public
+  ## multisig's transaction names the multisig on chain anyway: its hash. A private one's says
+  ## nothing in clear (exo-421c): the room holds members outside the multisig, and its hash is
+  ## what would let them find the multisig's transactions on chain. Its members read it from the
+  ## note sealed to each of them (msig_room.latestNote); the room's events carry "".
+  let c = s.msigChainOf()
+  if c != nil and c of MsigPrivate: "" else: s.chainRefOf(r)
+
 method watchDeadlineS*(s: LezMsigSettlement): float =
   ## Until the proposal expires: a queued action may wait out its whole lock.
   if s.expiresMs == 0 or s.msigChainOf() == nil: return 0.0
