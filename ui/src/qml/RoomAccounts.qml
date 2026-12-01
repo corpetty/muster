@@ -1367,12 +1367,27 @@ Item {
                 }
             }
 
+            // D19 (exo-3dc): a private multisig that rotated stays here, read-only, naming its successor
+            LogosText {
+                textFormat: Text.PlainText
+                objectName: "msigRetired"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                readonly property var st: acc.lezMsigState || ({})
+                visible: acc.msigAccount !== null && st.retired === true
+                text: qsTr("Retired: this multisig rotated. Its settings, without %1, and its vault moved to %2; act there. Read-only here. Anything paid to this address from now on is forwarded there by the client of a member who stayed (it holds %3 LEZ now).")
+                          .arg((st.removed || []).length > 0 ? qsTr("%n member(s) who left", "", st.removed.length) : qsTr("the member who left"))
+                          .arg(String(st.successorAccount || st.successor || ""))
+                          .arg(acc.lezText(st.balance))
+                color: Theme.palette.textSecondary
+                font.pixelSize: MusterStyle.caption
+            }
             // the account, as its program holds it, and proposing from it
             ColumnLayout {
                 id: msigBox
                 objectName: "msigAccountBox"
                 Layout.fillWidth: true
-                visible: acc.msigAccount !== null
+                visible: acc.msigAccount !== null && !(acc.lezMsigState && acc.lezMsigState.retired === true)
                 spacing: Theme.spacing.small
                 readonly property var st: acc.lezMsigState || ({})
                 readonly property string payBase: acc.lezBase(msigPayAmount.text)
@@ -1741,6 +1756,47 @@ Item {
                         variant: LogosButton.Variant.Secondary
                         onClicked: acc.lezMsigProposeRequested(String(acc.msigAccount.id), JSON.stringify({
                             kind: "config", changes: [{ change: "set-timelock", timelockMs: Number(msigNewLock.text.trim()) * 60000 }] }))
+                    }
+                }
+                // D19 (exo-3dc): removing a member from a private multisig. On a program that can
+                // rotate it is a rotation; on one that predates it, D11's migration
+                LogosText {
+                    textFormat: Text.PlainText
+                    objectName: "msigRemoveNote"
+                    Layout.fillWidth: true
+                    visible: parent.st.private === true && (parent.st.config || null) !== null
+                    text: parent.st.rotates === true
+                          ? qsTr("Removing a member rotates this multisig: when the others approve, one transaction retires it and moves its settings, without them, and its whole balance to a new account under a new group secret that only the members who stay hold. Anything queued is cancelled. They keep what they could read until then, and nothing after.")
+                          : qsTr("This multisig's program predates rotation, so a member who left would keep its group secret. To remove one, open a new private multisig without them, then propose moving the vault to it.")
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: MusterStyle.caption
+                    wrapMode: Text.WordWrap
+                }
+                Repeater {
+                    model: (parent.st.private === true && parent.st.rotates === true && parent.st.config)
+                           ? (parent.st.config.members || []).filter(function (m) { return String(m.key) !== String(msigBox.st.myKey || ""); })
+                           : []
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosText {
+                            textFormat: Text.PlainText
+                            objectName: "msigMember"
+                            Layout.fillWidth: true
+                            text: (msigBox.st.names && msigBox.st.names[String(modelData.key)])
+                                  ? String(msigBox.st.names[String(modelData.key)])
+                                  : String(modelData.key).slice(0, 8) + "…"
+                            color: Theme.palette.textSecondary
+                            font.pixelSize: MusterStyle.caption
+                        }
+                        ActionButton {
+                            objectName: "msigProposeRemove"
+                            text: qsTr("Remove (rotates the multisig)")
+                            variant: LogosButton.Variant.Secondary
+                            onClicked: acc.lezMsigProposeRequested(String(acc.msigAccount.id),
+                                JSON.stringify({ kind: "rotate", remove: [String(modelData.key)] }))
+                        }
                     }
                 }
                 Repeater {

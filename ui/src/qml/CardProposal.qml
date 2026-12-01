@@ -1054,6 +1054,9 @@ ColumnLayout {
         readonly property var a: (cardRoot.msig && cardRoot.msig.action) ? cardRoot.msig.action : ({})
         // a spend under a spending limit (exo-0d3.12): signed by the limit's own signers, no quorum
         readonly property var sp: (cardRoot.msig && cardRoot.msig.spend) ? cardRoot.msig.spend : null
+        // D19 (exo-3dc): a rotation, read by the module against the multisig's settings: who
+        // leaves, the threshold after, and the successor it moves to
+        readonly property var rot: (cardRoot.card && cardRoot.card.rotation) ? cardRoot.card.rotation : null
         function abbr(h) { h = String(h || ""); return h.length > 16 ? h.slice(0, 8) + "…" + h.slice(-6) : h; }
         // base units → LEZ as an exact decimal string (9 decimals), never through a float
         function lez(base) {
@@ -1084,9 +1087,30 @@ ColumnLayout {
                                                  : c.key !== undefined ? " " + parent.abbr(c.key) : ""); }).join(", "))
                 : parent.a.kind === "cancel"
                   ? qsTr("Cancels proposal #%1").arg((parent.a.nonces || []).join(", #"))
+                : parent.a.kind === "rotate"
+                  ? qsTr("Removes %1 by rotating the multisig").arg(parent.rot && (parent.rot.leaving || []).length > 0
+                        ? parent.rot.leaving.join(", ")
+                        : (parent.a.changes || []).map(function (c) { return parent.abbr(c.key); }).join(", "))
                 : ""
             color: parent.m.error ? Theme.palette.error : Theme.palette.text
             font.pixelSize: MusterStyle.cardBody
+        }
+        LogosText {
+            textFormat: Text.PlainText
+            objectName: "cardMsigRotation"
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            visible: !parent.m.error && parent.a.kind === "rotate"
+            readonly property var after: parent.rot && parent.rot.after ? parent.rot.after : null
+            text: qsTr("One transaction retires this multisig and moves its settings, without them, and its whole balance to a new account %1, under a new group secret that only the members who stay hold. Its fee account moves there first.")
+                      .arg(parent.abbr(parent.a.successor))
+                  + " " + (after && after.threshold !== undefined
+                           ? qsTr("Afterwards %1 of %2 approve.").arg(after.threshold).arg(after.members)
+                           : after && after.error ? "⚠ " + String(after.error) : "")
+                  + " " + qsTr("Anything queued is cancelled, and approvals gathered for this multisig never count at the new one. Whoever leaves keeps what they could read until now, and nothing after; they leave the room too.")
+                  + " " + qsTr("Before it signs, your client works out the new account itself from the group secret sealed to you, and refuses if it differs.")
+            color: Theme.palette.textSecondary
+            font.pixelSize: MusterStyle.cardCaption
         }
         LogosText {
             textFormat: Text.PlainText
