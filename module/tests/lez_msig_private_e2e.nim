@@ -679,6 +679,9 @@ if v04:
     proc settle14(i: int, seamI: MsigPrivate, d: LezMsigDriver, id: string): Finality =
       seamI.refresh13(i)
       let st = LezMsigSettlement(settlementFor(d, seamI, Account(chain: Chain, form: afPublic, id: "")))
+      # a dev-mode proof takes seconds: the Queue lands well inside two minutes, so the lock is
+      # waited out here, not the default proving budget of real proofs (exo-30b)
+      if getEnv("RISC0_DEV_MODE", "1") == "1": st.queueSlackMs = 120_000
       var contribs: seq[SettleContribution]
       for e in r13.alice.roomEvents():
         let p = e.key.split('/')

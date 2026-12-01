@@ -408,11 +408,39 @@ type LezMsigSettlement* = ref object of Settlement
   spend: MsigSpend          ## for a spend under a limit (exo-0d3.12)
   driver: LezMsigDriver
   etaMs, expiresMs: uint64
-  queueSlackMs*: uint64     ## how late a Queue may land; 0 = QueueSlackMs
+  queueSlackMs*: uint64     ## how late a Queue may land; 0 = the posture's (queueSlackFor)
   queuedRef: string         ## the ExecuteQueued this settlement sent itself, once the lock ended
 
-const QueueSlackMs = 120_000'u64   ## a Queue claims to land within two minutes (then to the minute)
+# ── how late a Queue may land (§5; exo-30b) ───────────────────────────────────
+# A Queue's at_ms is the LATEST it may land: the program counts the ETA from it, and the plan
+# binds the window [—, at_ms] (msig_core `claims`). The instruction is the proof's input, so a
+# private Queue's at_ms is fixed before proving and the proof commits to it: it cannot be chosen
+# once the proof is done. So the slack covers everything between now and landing.
+const QueueSlackMs* = 120_000'u64
+  ## public: the member's own transaction, sent at once; two minutes covers the send and a block
+const ProveBaseMs* = 186_000'u64
+  ## private: a v0.4 proof's fixed part and each approval's. BENCHMARKS.md (2026-11-20, an idle
+const ProvePerApprovalMs* = 11_500'u64
+  ## 64-core EPYC) fits 182 s + 11.5 s · M; 186 s puts every measured payment under the line
+  ## (195.1, 209.4, 234.8 and 297.6 s at M = 1, 3, 5, 10). v0.3's 111 s + 12.0 s · M is below it
+const ProveSlowdown* = 4'u64
+  ## that machine against the member's: a laptop has a fraction of its cores, and there is no
+  ## laptop figure yet (exo-0d3.15), so four times the measured time
+const ProveMarginMs* = 300_000'u64
+  ## and five minutes for the rest: the prover's reads (the notes' membership proofs, the
+  ## program's header, getFeeState), the send, and the block that includes it
 const SpendMarginMs* = 120_000'u64 ## a Spend is not sent this close to the end of its period
+
+proc proveBudgetMs*(approvals: int): uint64 =
+  ## How long a private transaction carrying `approvals` signatures may take from now until it
+  ## lands: the measured proof, four times over, plus the margin. 3 approvals: about 19.7 min;
+  ## 32 (the members limit): about 41.9 min.
+  ProveSlowdown * (ProveBaseMs + ProvePerApprovalMs * uint64(max(approvals, 0))) + ProveMarginMs
+
+proc queueSlackFor*(private: bool, approvals: int): uint64 =
+  ## A Queue's slack by posture: a public one is sent at once; a private one is proved first.
+  ## The cost is a later ETA (it counts from at_ms), never an early one.
+  if private: proveBudgetMs(approvals) else: QueueSlackMs
 
 proc msigChainOf(s: LezMsigSettlement): MsigChain =
   if s.adapter of MsigChain: MsigChain(s.adapter) else: nil
@@ -569,10 +597,14 @@ method assemble*(s: LezMsigSettlement, drv: Driver, effect: Effect,
     if st.config.timelockMs > 0 and p.action.kind != akCancel:
       # the latest it may land, to the minute (§5, exo-a99); the ETA counts from it, and
       # ExecuteQueued goes at a whole minute at or after the ETA, before the expiry
-      let at = queueAtMs(now, if s.queueSlackMs > 0: s.queueSlackMs else: QueueSlackMs)
+      # a private Queue is proved first, which takes minutes: its slack covers the proof (exo-30b)
+      let at = queueAtMs(now, if s.queueSlackMs > 0: s.queueSlackMs
+                              else: queueSlackFor(c of MsigPrivate, approvals.len))
       if ceilMinute(at + st.config.timelockMs) >= p.expiresMs:
         return Assembled(ok: false, error: "not-settleable",
-          detail: "the time lock (" & $(st.config.timelockMs div 1000) & " s) would end after the proposal expires")
+          detail: "the time lock (" & $(st.config.timelockMs div 1000) & " s), counted from " & isoMs(at) &
+                  ", the latest the Queue may land" & (if c of MsigPrivate: " once proved" else: "") &
+                  ", would end after the proposal expires")
       ins = MsigInstruction(kind: ikQueue, proposal: p, approvals: approvals, atMs: at)
     else:
       ins = MsigInstruction(kind: ikExecute, proposal: p, approvals: approvals)

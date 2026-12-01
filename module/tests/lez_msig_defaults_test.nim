@@ -8,7 +8,9 @@
 ##      (the earliest) is the minute it is sent in, at or after the ETA;
 ##   3. a proposal and a spend made in the room carry a whole-minute expiry;
 ##   4. settlement's Queue and ExecuteQueued carry whole-minute at_ms, in that order;
-##   5. the live e2e's spend waits out a period too close to its end (exo-5ed).
+##   5. the live e2e's spend waits out a period too close to its end (exo-5ed);
+##   6. a private Queue's at_ms leaves time for its proof (exo-30b): the proof commits to it, so
+##      it is chosen before proving, from the proving budget, still a whole minute.
 ## Needs the secp closure + libsodium.
 
 import std/[json, options, sequtils, strutils]
@@ -24,6 +26,7 @@ import ../src/intents/materialization
 import ../src/wallet/types
 import ../src/wallet/msig_prover
 import ../src/wallet/lez_msig_chain
+import ../src/wallet/lez_msig_private
 import ../src/settlement/settlement
 import ./probes/msig_period
 
@@ -179,5 +182,87 @@ block:
   let ci = 10 * hour + hour - 30_000
   doAssert (ci + spendWaitMs(ci, hour, need)) div hour == 11
 echo "5. the e2e's spend never starts within its step of a period's end OK"
+
+# ── 6. a private Queue's slack covers its proof (exo-30b) ──────────────────────
+# A private Queue is proved before it is sent, and the proof commits to its at_ms (the plan binds
+# the window [—, at_ms] from the instruction, msig_core `claims`), so at_ms is chosen before
+# proving: the slack is the proving budget, not the public two minutes.
+type FakePriv = ref object of MsigPrivate
+  state: MsigState
+  now: uint64
+method readMsig(c: FakePriv, account: seq[byte]): MsigRead =
+  MsigRead(found: true, state: c.state, balance: 5000.u128, height: 1)
+method nowMs(c: FakePriv): uint64 = c.now
+
+block:
+  # the budget: every measured v0.4 payment (BENCHMARKS.md, 64 cores) times the slowdown, plus
+  # the margin, and at least the 3–5 minutes a proof takes there
+  for (m, provedS) in [(1, 195.1), (3, 209.4), (5, 234.8), (10, 297.6)]:
+    let b = proveBudgetMs(m)
+    doAssert b >= uint64(provedS * 1000.0) * ProveSlowdown + ProveMarginMs, "M = " & $m & ": " & $b
+    doAssert b > 5 * Minute
+  doAssert proveBudgetMs(3) > proveBudgetMs(2), "more approvals take longer to prove"
+  doAssert queueSlackFor(false, 32) == QueueSlackMs and QueueSlackMs == 120_000, "public: two minutes, whatever M"
+  doAssert queueSlackFor(true, 2) == proveBudgetMs(2)
+
+  let effect = effectFromJson(lezMsigEffect(p))
+  let contributions = @[approval(0, p), approval(1, p)]
+  proc queueOf(c: MsigChain): MsigInstruction =
+    let s = LezMsigSettlement(settlementFor(drv, c, Account(chain: Chain, form: afPublic, id: "")))
+    let q = s.assemble(drv, effect, contributions)
+    doAssert q.ok, q.error & ": " & q.detail
+    result = decodeInstruction(hexToBytes(parseJson(q.tx.payload)["op"].getStr()))
+    doAssert result.kind == ikQueue
+  let pub = queueOf(FakeChain(chain: Chain, program: program, state: st, now: now0))
+  let priv = FakePriv(chain: Chain, program: program, state: st, now: now0, noteN: -1, feeNoteN: -1)
+  let pq = queueOf(priv)
+  doAssert pq.approvals.len == 2
+  doAssert pub.atMs == ceilMinute(now0 + QueueSlackMs), "public: now plus two minutes, to the minute"
+  doAssert pq.atMs == ceilMinute(now0 + proveBudgetMs(2)), "private: now plus the proving budget, to the minute"
+  doAssert pq.atMs mod Minute == 0, "still a whole minute (#407)"
+  doAssert pq.atMs >= now0 + proveBudgetMs(2), "a proof as slow as the budget still lands by at_ms"
+  doAssert pq.atMs - now0 > 15 * Minute, "far past the 3–5 minutes a proof takes on 64 cores"
+  # the ETA counts from at_ms, so it is later than the public one's, never earlier: pessimistic
+  doAssert pq.atMs + lockMs > pub.atMs + lockMs
+  # an explicit slack still wins (the e2e's dev-mode proofs take seconds)
+  let fast = LezMsigSettlement(settlementFor(drv, priv, Account(chain: Chain, form: afPublic, id: "")))
+  fast.queueSlackMs = 120_000
+  let fq = fast.assemble(drv, effect, contributions)
+  doAssert fq.ok and decodeInstruction(hexToBytes(parseJson(fq.tx.payload)["op"].getStr())).atMs == pub.atMs
+
+  # #407's check, by posture: a lock that leaves a whole minute after the public Queue's at_ms
+  # but not after the private one's is refused up front for the private multisig only
+  var mid = st
+  mid.config.timelockMs = p.expiresMs - ceilMinute(now0 + 10 * Minute) - Minute
+  doAssert ceilMinute(ceilMinute(now0 + QueueSlackMs) + mid.config.timelockMs) < p.expiresMs
+  let s3 = LezMsigSettlement(settlementFor(drv, FakeChain(chain: Chain, program: program, state: mid, now: now0),
+                                           Account(chain: Chain, form: afPublic, id: "")))
+  doAssert s3.assemble(drv, effect, contributions).ok, "public: the lock fits"
+  let s4 = LezMsigSettlement(settlementFor(drv, FakePriv(chain: Chain, program: program, state: mid, now: now0,
+                                                         noteN: -1, feeNoteN: -1),
+                                           Account(chain: Chain, form: afPublic, id: "")))
+  let r4 = s4.assemble(drv, effect, contributions)
+  doAssert not r4.ok and "time lock" in r4.detail and "once proved" in r4.detail, r4.detail
+  # and one that fits after the private slack is queued: a whole minute left for ExecuteQueued
+  var roomy = st
+  roomy.config.timelockMs = p.expiresMs - ceilMinute(now0 + proveBudgetMs(2)) - 2 * Minute
+  let s5 = LezMsigSettlement(settlementFor(drv, FakePriv(chain: Chain, program: program, state: roomy, now: now0,
+                                                         noteN: -1, feeNoteN: -1),
+                                           Account(chain: Chain, form: afPublic, id: "")))
+  let r5 = s5.assemble(drv, effect, contributions)
+  doAssert r5.ok, r5.detail
+  let i5 = decodeInstruction(hexToBytes(parseJson(r5.tx.payload)["op"].getStr()))
+  doAssert ceilMinute(i5.atMs + roomy.config.timelockMs) < p.expiresMs
+
+  # ExecuteQueued is unchanged: its at_ms is the EARLIEST it may land, so a slow proof only lands
+  # it later, inside [at_ms, expires)
+  priv.state.queue = @[MsigQueued(nonce: p.nonce, proposalId: proposalId(p), etaMs: pq.atMs + lockMs, expiresMs: p.expiresMs)]
+  priv.now = ceilMinute(pq.atMs + lockMs) + 5_000
+  let sx = LezMsigSettlement(settlementFor(drv, priv, Account(chain: Chain, form: afPublic, id: "")))
+  let x = sx.assemble(drv, effect, contributions)
+  doAssert x.ok, x.detail
+  let xi = decodeInstruction(hexToBytes(parseJson(x.tx.payload)["op"].getStr()))
+  doAssert xi.kind == ikExecuteQueued and xi.atMs == executeQueuedAtMs(priv.now) and xi.atMs >= pq.atMs + lockMs
+echo "6. a private Queue's at_ms leaves its proof time (a whole minute, pessimistic, refused up front when the lock no longer fits) OK"
 
 echo "lez_msig_defaults_test: all passed"

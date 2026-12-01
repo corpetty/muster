@@ -146,6 +146,20 @@ the sequencer enforces:
 
 Windows are public even in a private transaction, so clients round them to the minute (exo-a99, #407).
 
+**How late a Queue may land (exo-30b).** Queue's `at_ms` is a claim the proof commits to: it is
+part of the instruction, the proof's input, and `claims` derives the window from it. So a private
+Queue's `at_ms` is chosen before proving, and must leave time for the proof. Settlement sets it to
+now plus a slack by posture, rounded up to the minute (`settlement.nim`, `queueSlackFor`):
+- **public:** 120 s, since the member's own transaction is sent at once;
+- **private:** the proving budget, `proveBudgetMs`: four times the measured v0.4 proof for its M
+  approvals (`186 s + 11.5 s · M`, a line every measured point in `BENCHMARKS.md` sits under; the
+  factor stands in for a laptop's fewer cores until exo-0d3.15 measures one), plus five minutes
+  for the prover's reads, the send and the block. About 20 min for M = 3; 42 min for M = 32.
+
+The cost is a later ETA (it counts from `at_ms`), never an early one. A Queue is refused before
+proving when the lock counted from that `at_ms` would leave no whole minute before the expiry.
+ExecuteQueued needs no slack: its `at_ms` is the earliest it may land.
+
 **A valid config.**
 - 1 ≤ n ≤ 32 members, with distinct keys and every weight ≥ 1.
 - 1 ≤ threshold ≤ the total weight of the APPROVE members.
