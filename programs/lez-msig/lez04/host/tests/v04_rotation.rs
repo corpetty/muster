@@ -12,6 +12,9 @@
 //! - a late deposit to the retired vault is swept forward;
 //! - carol cannot spend, at the old vault or at the new one, and the remaining two can;
 //! - an outsider can pay the successor's address publicly: the rotation registered its binding.
+//!
+//! And a deposit an outsider pays to the RETIRED vault's address, publicly through its recovery
+//! binding, is collected and swept forward in one transaction (`sweep_tx_collecting`, exo-3dc).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -24,7 +27,7 @@ use lee_core::{
 };
 use msig_core::sign::Signer;
 use msig_core::*;
-use msig_host04::{native_state, next_program, vault_balance, Msig, PrivateFee, Proven};
+use msig_host04::{native_state, next_program, vault_balance, Extras, Msig, PrivateFee, Proven};
 
 const ZONE: Key = [0x2e; 32];
 const P: [u8; 32] = [0xa4; 32];
@@ -206,4 +209,75 @@ fn removing_a_member_rotates_the_vault_and_its_fee_account_to_a_successor() {
     let found = z.state.publications_from(0).filter(|(_, p)| m2.inbound(p).is_some()).count();
     assert_eq!(found, 1, "the group finds the deposit to the successor with its new keys");
     assert_eq!(z.state.publications_from(0).filter(|(_, p)| carols_guess.inbound(p).is_some()).count(), 0);
+}
+
+#[test]
+fn an_outsiders_public_deposit_to_the_retired_vault_is_collected_and_swept_forward() {
+    std::env::set_var("RISC0_DEV_MODE", "1");
+    let guest = next_program();
+    let image = guest.id();
+    let inbox = AccountId::new(INBOX);
+    let s: Vec<Signer> = (0..3).map(|_| Signer::random()).collect();
+    let m1 = Msig::private(AccountId::new(P), &image, rand::random(), &GroupKeyHolder::new()).with_guest(guest.clone());
+    let member = PrivateKey::try_new([7; 32]).unwrap();
+    let dep = AccountId::from(&PublicKey::new_from_private_key(&member));
+    let outsider = PrivateKey::try_new([9; 32]).unwrap();
+    let out = AccountId::from(&PublicKey::new_from_private_key(&outsider));
+    let mut z = Zone {
+        state: V03State::new()
+            .with_named_programs([(m1.program, guest.clone())])
+            .with_public_account_balances([(inbox, 1), (dep, 100_000), (out, 100_000)]),
+        block: 0,
+    };
+    let p = m1.top_up_fee_tx(dep, 0, 1_000 + FEE, None, FEE, inbox, z.states(&[dep, inbox])).unwrap();
+    z.land(&p, &[&member]);
+    let fee1 = p.fee_post.unwrap();
+    let config = Config {
+        members: s.iter().map(|x| Member { key: x.key(), roles: role::ALL, weight: 1 }).collect(),
+        threshold: 2, timelock_ms: 0, open_execution: true, actions: action_kind::ALL, targets: vec![], limits: vec![],
+    };
+    // created bound, as the executor's Create is: anyone may pay its address publicly
+    let extras = Extras { recoveries: vec![m1.vault_binding()], ..Default::default() };
+    let p = m1.private_tx_with(Instruction::Create { zone: ZONE, config }, None, Some(z.fee(&m1, &fee1)), z.states(&[inbox]), extras).unwrap();
+    z.land(&p, &[]);
+    let (a1, fee1) = (p.post.unwrap(), p.fee_post.unwrap());
+
+    let m2 = Msig::private(AccountId::new(P), &image, rand::random(), &GroupKeyHolder::new()).with_guest(guest.clone());
+    let left = vault_balance(&fee1);
+    let p = m2.fee_sweep_tx(&m1, z.at(m1.fee_account().unwrap(), &fee1), left, None, FEE, inbox, z.states(&[inbox])).unwrap();
+    z.land(&p, &[]);
+    let fee2 = p.fee_post.unwrap();
+    let rotate = Proposal {
+        multisig: m1.key(), zone: ZONE, epoch: 0, nonce: 0,
+        action: Action::Rotate { create_key: m2.create_key, successor: m2.key(), changes: vec![ConfigChange::RemoveMember(s[2].key())] },
+        expires_ms: 1_000_000, proposer: s[0].key(),
+    };
+    let p = m1.rotate_tx(&m2, execute(&s, &rotate, &[0, 1]), z.at(m1.account(), &a1), Some(z.fee(&m2, &fee2)), z.states(&[inbox])).unwrap();
+    z.land(&p, &[]);
+    let (a1, a2, fee2) = (p.post.clone().unwrap(), p.note_of(&m2).unwrap(), p.fee_post.clone().unwrap());
+    assert!(matches!(m1.stored_of(&a1), Some(Stored::Retired(_))));
+
+    // an outsider still holding the old address pays it publicly; the zone publishes the credit
+    let start = z.state.publications_from(0).count() as u64;
+    z.block += 1;
+    let root = Actor::native_balance(out);
+    let msg = lee::public_transaction::Message::try_new(root, vec![root], BTreeMap::from([(out, Nonce(0))]),
+                                                       NativeMessage::Transfer { to: m1.account(), amount: 900 }).unwrap();
+    let tx = PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::for_message(&msg, &[&outsider]));
+    z.state.transition_from_public_transaction(&tx, z.block, z.block * 1000).expect("the payment to the retired address lands");
+    let found: Vec<_> = z.state.publications_from(start).filter_map(|(pos, p)| m1.inbound(&p).map(|b| (pos, b))).collect();
+    assert_eq!(found.len(), 1, "the old group finds it with the old keys");
+    let (pos, body) = found[0].clone();
+    let claim = m1.claim(body, z.state.get_proof_for_position(pos).expect("its leaf"));
+
+    // one transaction collects it into the retired vault and forwards all of it to the successor
+    let p = m1.sweep_tx_collecting(&m2, z.at(m1.account(), &a1), z.at(m2.account(), &a2), Some(z.fee(&m2, &fee2)),
+                                   z.states(&[inbox]), vec![claim])
+        .expect("the sweep with the deposit proves");
+    z.land(&p, &[]);
+    let (a1, a2) = (p.post.clone().unwrap(), p.note_of(&m2).unwrap());
+    assert_eq!((vault_balance(&a1), vault_balance(&a2)), (0, 900), "collected and swept to the successor");
+    assert!(matches!(m1.stored_of(&a1), Some(Stored::Retired(_))), "still retired");
+    let spent = m1.deposit_nullifier(&z.state.publications_from(pos).next().unwrap().1, pos).unwrap();
+    assert!(z.state.is_spent(&spent), "the deposit is collected once");
 }

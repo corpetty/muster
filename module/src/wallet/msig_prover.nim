@@ -71,6 +71,16 @@ proc msigPostureOf*(spec: JsonNode, zoneLine: proc(): string,
                                name & ": install it first" & orPublic)
   MsigPosture(ok: true, private: true)
 
+const ProverJobMethods* = ["exec", "fund", "scan", "topup", "feeSweep", "rotate", "sweep"]
+  ## The prover module's job methods, each named for the mode it runs (the module sets a request's
+  ## mode from the method it arrived by). topup is the v0.4 line's (exo-cc7), feeSweep, rotate and
+  ## sweep its D19 modes (lez_msig_v04_module 0.2.1, exo-3dc); the v0.3 module answers them unknown.
+
+proc proverMethodFor*(mode: string): string =
+  ## The module method a request of this mode goes to: its own, so the module runs that mode. An
+  ## unknown mode goes to exec, which refuses what is not an instruction.
+  if mode in ProverJobMethods: mode else: "exec"
+
 method derive*(p: MsigProver, req: JsonNode): JsonNode {.base.} =
   %*{"error": "unavailable", "detail": "no prover"}
 method submit*(p: MsigProver, req: JsonNode): JsonNode {.base.} =

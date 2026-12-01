@@ -49,9 +49,9 @@ method health*(p: LpMsigProver): JsonNode =
   except CatchableError: result = %*{"error": "unreadable"}
 method derive*(p: LpMsigProver, req: JsonNode): JsonNode = p.call("derive", $req)
 method submit*(p: LpMsigProver, req: JsonNode): JsonNode =
-  let mode = req{"mode"}.getStr("exec")
-  # topup is lez_msig_v04_module's (the LEZ v0.4 line, exo-cc7); the v0.3 module answers it unknown
-  p.call((if mode in ["fund", "scan", "topup"]: mode else: "exec"), $req)
+  # each mode by its own method (proverMethodFor): the module takes a request's mode from the
+  # method it arrives by, so a rotate sent to exec would run as exec
+  p.call(proverMethodFor(req{"mode"}.getStr("exec")), $req)
 method job*(p: LpMsigProver, id: string): JsonNode = p.call("job", id)
 method forget*(p: LpMsigProver, id: string) = discard p.call("forget", id)
 method send*(p: LpMsigProver, req: JsonNode): JsonNode = p.call("send", $req)

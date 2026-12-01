@@ -8,7 +8,7 @@ LEZ v0.3 and v0.4 cannot share one dependency graph. The rules are the same `../
 - `methods/`: embeds the deployed guest (`artifacts/msig.bin`) and its image id.
 - `host/`: `msig_host04`, transactions for both postures, the executor (`exec.rs`) and the tests on
   LEE's own state (`V03State`, the type kept its name at v0.4.0-rc3).
-- `module/`: `lez_msig_v04_module` 0.2.0 (lez_msig_module for LEZ v0.4, named apart so a host holds both), the executor as a Logos module (exo-cc7). This directory is its
+- `module/`: `lez_msig_v04_module` 0.2.1 (lez_msig_module for LEZ v0.4, named apart so a host holds both), the executor as a Logos module (exo-cc7). This directory is its
   module package: `metadata.json`, `lez_msig_v04_module.lidl` (v0.3's contract plus `topup` and the fee
   account's notes), `generated/` (`tools/regen.sh`), `flake.nix` (`nix build .#lgx-portable`), which
   stages `../core` inside its source since the builder compiles only this directory.
@@ -19,6 +19,10 @@ LEZ v0.3 and v0.4 cannot share one dependency graph. The rules are the same `../
 - `artifacts/msig-next.bin`: the next guest, NOT deployed: the current core and adapter, with D19's
   in-program rotation (exo-3dc). A new image, so a new program id. Tests of rotation run it
   (`next_program()`, `Msig::with_guest`); the devnet keeps the deployed one until it is redeployed.
+  The executor (`host/src/exec.rs`, so `msig_exec04` and the module) embeds BOTH guests and proves each
+  request with the one whose image the program's loader header on the zone names (`wrong-program`
+  otherwise), so one prover serves multisigs on either program; only the next one takes `feeSweep`,
+  `rotate` and `sweep` (`rotation-unsupported` otherwise; docs/design/lez-msig.md D20).
 
 Pins: LEZ `v0.4.0-rc3`. Both `Cargo.lock` files are seeded from LEZ rc3's own lockfile, because
 risc0-zkvm 3.0.5 is yanked and a fresh resolve picks 3.1.0, which does not build with LEZ.

@@ -1,4 +1,4 @@
-//! lez_msig_v04_module, lez_msig_module for LEZ v0.4 (0.2.0; exo-cc7), named apart from the v0.3
+//! lez_msig_v04_module, lez_msig_module for LEZ v0.4 (0.2.1; exo-cc7), named apart from the v0.3
 //! module so a host can hold both: lez-msig's private posture as a Logos module
 //! (docs/design/lez-msig.md §6, RFP-005 U.1). The module-impl C ABI, the `LezMsigModule` trait and
 //! `emit_job_done` are generated from `lez_msig_v04_module.lidl` by logos-lidl-gen (`tools/regen.sh`; in
@@ -40,7 +40,10 @@ impl LezMsigV04Module for LezMsigModuleImpl {
     fn health(&mut self) -> String {
         json!({"ok": true, "busy": jobs::busy(), "prover": "local", "line": "v0.4",
                "devMode": std::env::var("RISC0_DEV_MODE").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
-               "programImageId": msig_host04::image_id_hex()})
+               "programImageId": msig_host04::image_id_hex(),
+               // D19 (exo-3dc): the next program, which can rotate; each request proves with the guest
+               // its program's image on the zone names
+               "nextImageId": msig_host04::exec::image_hex(&msig_host04::next_program().id()), "rotation": true})
         .to_string()
     }
 
@@ -64,6 +67,18 @@ impl LezMsigV04Module for LezMsigModuleImpl {
 
     fn scan(&mut self, request_json: String) -> String {
         self.submit("scan", request_json)
+    }
+
+    fn fee_sweep(&mut self, request_json: String) -> String {
+        self.submit("feeSweep", request_json)
+    }
+
+    fn rotate(&mut self, request_json: String) -> String {
+        self.submit("rotate", request_json)
+    }
+
+    fn sweep(&mut self, request_json: String) -> String {
+        self.submit("sweep", request_json)
     }
 
     fn send(&mut self, request_json: String) -> String {

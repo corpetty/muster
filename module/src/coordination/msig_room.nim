@@ -8,6 +8,13 @@
 ##                            over (room, create key, their identity): the binding is mutual,
 ##                            and lives only in the room (Privacy-1).
 ##
+##   lmsig/<ck>/rotate/<ck'>  D19 (exo-3dc): a rotation's successor, author-signed by the member
+##                            proposing it: its account, and the members who stay, each with
+##                            their approval key. Its group secret is sealed to exactly those
+##                            members under lmsig/<ck'>/gms/<who>. The successor reads as a
+##                            ceremony of its own (`successorOf`), already joined, never created
+##                            by the room: the rotation's own transaction creates it.
+##
 ## The ceremony is ready once every invited member has joined. The opener then sends Create
 ## from their own funded LEZ account and discloses the account once the chain holds it. That
 ## step is the host's, because it needs the chain. Every view here is a fold over the room's
@@ -48,6 +55,18 @@ type
     fromAccount*: Table[string, string]  ## room identity → the disclosed account (hex) the opener picked for them
     ready*: bool
     private*: bool                ## a group-owned private PDA: its group secret is sealed to each member
+    successorOf*: string          ## D19: the create key (hex) of the multisig this one succeeds; "" for an opened one
+    successor*: string            ## D19: this successor's account (hex), as its rotation names it
+
+  MsigRotation* = object
+    ## A rotation's successor as its proposer recorded it (D19, exo-3dc), before anyone approves.
+    parent*: string               ## the rotating multisig's create key (hex)
+    createKey*: string            ## the successor's (ck', hex)
+    author*: string               ## the proposer's room identity
+    successor*: string            ## the successor's account A' (hex)
+    members*: seq[string]         ## the room identities who stay, in the new config's order
+    keys*: Table[string, string]  ## who stays → their approval key (hex), carried over
+    removed*: seq[string]         ## the room identities who leave
 
 proc hx(b: openArray[byte]): string = hexOf(b)
 proc unhx(s: string): seq[byte] =
@@ -70,8 +89,73 @@ proc configOf*(c: MsigCeremony): MsigConfig =
   for i, m in c.members:
     result.members.add MsigMember(key: unhx(c.keys[m]), roles: c.roles[i], weight: c.weights[i])
 
+proc rotationProposers(events: seq[Event]): Table[string, seq[string]] =
+  ## successor create key (hex) → the room identities who proposed a Rotate naming it (each by
+  ## their signed proposer claim, exo-770).
+  var named = initTable[string, string]()        # intent id → the successor create key it names
+  for e in events:
+    let k = e.key.split('/')
+    if k.len == 3 and k[0] == "intent" and k[2] == "propose":
+      try:
+        let eff = effectFromJson(e.value)
+        if eff.schemaId == LezMsigSchema:
+          let p = proposalOf(eff)
+          if p.action.kind == akRotate: named[k[1]] = hx(p.action.successorKey)
+      except CatchableError: discard
+  for e in events:
+    let k = e.key.split('/')
+    if k.len == 4 and k[0] == "intent" and k[2] == "proposer" and k[1] in named:
+      result.mgetOrPut(named[k[1]], @[]).add k[3].toLowerAscii().replace("0x", "")
+
+proc rotationRecords*(events: seq[Event]): seq[MsigRotation] =
+  ## Every rotation's successor recorded in the room (D19), one per successor create key, read in
+  ## canonical order so every member's fold picks the same one (invariant 4). Once a Rotate names
+  ## that key, the record that counts is the first by one of its proposers: anyone else's, written
+  ## to race the proposer for the same key, is ignored. Before any does (the proposer records the
+  ## successor, then proposes, and checks it as every approver will), the first record stands, and
+  ## is inert: nobody signs a successor no proposal names. What a record must say is checked where
+  ## it is read: `ceremonies` (its keys are the members' own) and an approver's client
+  ## (msig_rotation).
+  let proposers = rotationProposers(events)
+  var order: seq[string]
+  var byKey = initTable[string, seq[MsigRotation]]()
+  for e in canonicalOrder(events):
+    let p = e.key.split('/')
+    if p.len != 4 or p[0] != "lmsig" or p[2] != "rotate": continue
+    let ck2 = p[3].toLowerAscii()
+    try:
+      let j = parseJson(e.value)
+      var r = MsigRotation(parent: p[1].toLowerAscii(), createKey: ck2, author: j{"author"}.getStr().toLowerAscii(),
+                           successor: j{"successor"}.getStr().toLowerAscii())
+      for m in j{"members"}.getElems():
+        let id = m{"id"}.getStr().toLowerAscii()
+        r.members.add id
+        r.keys[id] = m{"key"}.getStr().toLowerAscii()
+      for x in j{"removed"}.getElems(): r.removed.add x.getStr().toLowerAscii()
+      if unhx(ck2).len == 32 and unhx(r.successor).len == 32 and r.members.len > 0 and r.author in r.members:
+        if ck2 notin byKey: order.add ck2
+        byKey.mgetOrPut(ck2, @[]).add r
+    except CatchableError: discard
+  for ck2 in order:
+    let named = proposers.getOrDefault(ck2, @[])
+    if named.len == 0:
+      result.add byKey[ck2][0]
+    else:
+      for r in byKey[ck2]:
+        if r.author in named:
+          result.add r
+          break
+
+proc rotationEvent*(r: MsigRotation): Event =
+  ## The record a rotation's proposer publishes (author-signed) before proposing it.
+  Event(key: "lmsig/" & r.parent & "/rotate/" & r.createKey, value: $(%*{
+    "author": r.author, "successor": r.successor,
+    "members": r.members.mapIt(%*{"id": it, "key": r.keys.getOrDefault(it, "")}),
+    "removed": r.removed}))
+
 proc ceremonies*(events: seq[Event], room: string): seq[MsigCeremony] =
-  ## Every lez-msig ceremony in the room, with the keys proved so far.
+  ## Every lez-msig ceremony in the room, with the keys proved so far; and every rotation's
+  ## successor (D19), as a ceremony of its own whose members are the ones who stay.
   var byCk: OrderedTable[string, MsigCeremony]
   for e in events:
     let p = e.key.split('/')
@@ -111,6 +195,36 @@ proc ceremonies*(events: seq[Event], room: string): seq[MsigCeremony] =
     except CatchableError: discard
   for ck, c in byCk.mpairs:
     c.ready = c.members.allIt(it in c.keys)
+  # D19: a successor is a ceremony already joined. Its members are those who stay, each with the
+  # approval key the multisig it succeeds already binds to them (a ceremony's proved join, or an
+  # account they shared): a record that names any other key is not one. A successor's own
+  # rotation follows it, so records are read until none adds a successor.
+  let rots = rotationRecords(events)
+  var grew = true
+  while grew:
+    grew = false
+    for r in rots:
+      if r.createKey in byCk or r.parent notin byCk: continue
+      let parent = byCk[r.parent]
+      if not parent.private or not parent.ready: continue
+      var ok = true
+      for id in r.members:
+        let k = r.keys.getOrDefault(id, "")
+        if k.len != 64 or not (parent.keys.getOrDefault(id, "") == k or hasAccount(events, room, id, unhx(k))):
+          ok = false
+      if not ok: continue
+      var c = MsigCeremony(createKey: r.createKey, opener: r.author, chain: parent.chain, program: parent.program,
+                           zone: parent.zone, threshold: parent.threshold, timelockMs: parent.timelockMs,
+                           openExecution: parent.openExecution, private: true, ready: true,
+                           successorOf: r.parent, successor: r.successor)
+      for id in r.members:
+        c.members.add id
+        c.roles.add RoleAll
+        c.weights.add 1'u16
+        c.keys[id] = r.keys[id]
+      byCk[r.createKey] = c
+      grew = true
+  for ck, c in byCk:
     result.add c
 
 proc ceremonyJson*(c: MsigCeremony, me: string): JsonNode =
@@ -118,7 +232,8 @@ proc ceremonyJson*(c: MsigCeremony, me: string): JsonNode =
      "members": c.members.mapIt(%*{"id": it, "joined": it in c.keys, "key": c.keys.getOrDefault(it, ""),
                                    "account": c.fromAccount.getOrDefault(it, "")}),
      "threshold": int(c.threshold), "timelockMs": $c.timelockMs, "openExecution": c.openExecution,
-     "ready": c.ready, "invited": me in c.members, "joined": me in c.keys, "private": c.private}
+     "ready": c.ready, "invited": me in c.members, "joined": me in c.keys, "private": c.private,
+     "successorOf": c.successorOf}
 
 proc msigOpen*(s: CoordinationSession, ks: Keystore, chain: string, program, zone: seq[byte],
                members: seq[tuple[id: string, roles: uint8, weight: uint16]], threshold: uint32,

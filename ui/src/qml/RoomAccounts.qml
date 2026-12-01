@@ -130,9 +130,16 @@ Item {
         return JSON.stringify(spec);
     }
     readonly property var msigAccount: {
-        for (var i = 0; i < acc.accounts.length; ++i)
-            if (acc.accounts[i] && acc.accounts[i].family === "lez.msig") return acc.accounts[i];
-        return null;
+        // the room's lez-msig: one that has not rotated (D19) before one that has, which stays
+        // listed, read-only, and names its successor
+        var retired = null;
+        for (var i = 0; i < acc.accounts.length; ++i) {
+            var a = acc.accounts[i];
+            if (!a || a.family !== "lez.msig") continue;
+            if (!a.retired) return a;
+            if (retired === null) retired = a;
+        }
+        return retired;
     }
     // base units → LEZ as an exact decimal string (9 decimals), never through a float
     function lezText(base) {
@@ -1367,12 +1374,27 @@ Item {
                 }
             }
 
+            // D19 (exo-3dc): a private multisig that rotated stays here, read-only, naming its successor
+            LogosText {
+                textFormat: Text.PlainText
+                objectName: "msigRetired"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                readonly property var st: acc.lezMsigState || ({})
+                visible: acc.msigAccount !== null && st.retired === true
+                text: qsTr("Retired: this multisig rotated. Its settings, without %1, and its vault moved to %2; act there. Read-only here. Anything paid to this address from now on is forwarded there by the client of a member who stayed (it holds %3 LEZ now).")
+                          .arg((st.removed || []).length > 0 ? qsTr("%n member(s) who left", "", st.removed.length) : qsTr("the member who left"))
+                          .arg(String(st.successorAccount || st.successor || ""))
+                          .arg(acc.lezText(st.balance))
+                color: Theme.palette.textSecondary
+                font.pixelSize: MusterStyle.caption
+            }
             // the account, as its program holds it, and proposing from it
             ColumnLayout {
                 id: msigBox
                 objectName: "msigAccountBox"
                 Layout.fillWidth: true
-                visible: acc.msigAccount !== null
+                visible: acc.msigAccount !== null && !(acc.lezMsigState && acc.lezMsigState.retired === true)
                 spacing: Theme.spacing.small
                 readonly property var st: acc.lezMsigState || ({})
                 readonly property string payBase: acc.lezBase(msigPayAmount.text)
@@ -1741,6 +1763,76 @@ Item {
                         variant: LogosButton.Variant.Secondary
                         onClicked: acc.lezMsigProposeRequested(String(acc.msigAccount.id), JSON.stringify({
                             kind: "config", changes: [{ change: "set-timelock", timelockMs: Number(msigNewLock.text.trim()) * 60000 }] }))
+                    }
+                }
+                // D19 (exo-3dc): removing a member from a private multisig. On a program that can
+                // rotate it is a rotation; on one that predates it, D11's migration
+                LogosText {
+                    textFormat: Text.PlainText
+                    objectName: "msigRemoveNote"
+                    Layout.fillWidth: true
+                    visible: parent.st.private === true && (parent.st.config || null) !== null
+                    text: parent.st.rotates === true
+                          ? qsTr("Removing a member rotates this multisig: when the others approve, one transaction retires it and moves its settings, without them, and its whole balance to a new account under a new group secret that only the members who stay hold. Anything queued is cancelled. They keep what they could read until then, and nothing after.")
+                          : qsTr("This multisig's program predates rotation, so a member who left would keep its group secret. To remove one, open a new private multisig without them, then propose moving the vault to it.")
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: MusterStyle.caption
+                    wrapMode: Text.WordWrap
+                }
+                LogosTextField {
+                    id: msigRotateK
+                    objectName: "msigRotateThreshold"
+                    Layout.preferredWidth: 220
+                    visible: parent.st.private === true && parent.st.rotates === true
+                    placeholderText: qsTr("approvals needed after (optional)")
+                }
+                Repeater {
+                    model: (parent.st.private === true && parent.st.rotates === true && parent.st.config)
+                           ? (parent.st.config.members || []).filter(function (m) { return String(m.key) !== String(msigBox.st.myKey || ""); })
+                           : []
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        LogosText {
+                            textFormat: Text.PlainText
+                            objectName: "msigMember"
+                            Layout.fillWidth: true
+                            text: (msigBox.st.names && msigBox.st.names[String(modelData.key)])
+                                  ? String(msigBox.st.names[String(modelData.key)])
+                                  : String(modelData.key).slice(0, 8) + "…"
+                            color: Theme.palette.textSecondary
+                            font.pixelSize: MusterStyle.caption
+                        }
+                        // the approvals needed after: the person's choice, else as now, or the most the
+                        // members who stay can give when that no longer fits (a 2-of-2 becomes 1-of-1)
+                        readonly property var stay: (msigBox.st.config.members || []).filter(function (m) {
+                            return String(m.key) !== String(modelData.key); })
+                        readonly property int stayWeight: stay.filter(function (m) { return (m.roles || []).indexOf("approve") >= 0; })
+                            .reduce(function (s, m) { return s + Number(m.weight || 1); }, 0)
+                        readonly property int chosen: /^[0-9]+$/.test(msigRotateK.text.trim()) ? Number(msigRotateK.text.trim()) : 0
+                        readonly property int after: chosen > 0 ? chosen : Math.min(Number(msigBox.st.config.threshold || 1), stayWeight)
+                        LogosText {
+                            textFormat: Text.PlainText
+                            objectName: "msigRemoveAfter"
+                            text: parent.chosen === 0 && parent.after < Number(msigBox.st.config.threshold || 1)
+                                  ? qsTr("then %1 of %2: too few would stay for %3").arg(parent.after).arg(parent.stay.length).arg(msigBox.st.config.threshold)
+                                  : qsTr("then %1 of %2").arg(parent.after).arg(parent.stay.length)
+                            color: parent.chosen === 0 && parent.after < Number(msigBox.st.config.threshold || 1)
+                                   ? Theme.palette.warning : Theme.palette.textSecondary
+                            font.pixelSize: MusterStyle.caption
+                        }
+                        ActionButton {
+                            objectName: "msigProposeRemove"
+                            enabled: parent.after >= 1 && parent.after <= parent.stayWeight
+                            text: qsTr("Remove (rotates the multisig)")
+                            variant: LogosButton.Variant.Secondary
+                            onClicked: {
+                                var action = { kind: "rotate", remove: [String(modelData.key)] };
+                                if (parent.after !== Number(msigBox.st.config.threshold || 1)) action.threshold = parent.after;
+                                acc.lezMsigProposeRequested(String(acc.msigAccount.id), JSON.stringify(action));
+                            }
+                        }
                     }
                 }
                 Repeater {

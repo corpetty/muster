@@ -102,7 +102,7 @@ type
     account*: Key32
     program*: Key32
 
-  ActionKind* = enum akTransfer, akCall, akConfig, akCancel
+  ActionKind* = enum akTransfer, akCall, akConfig, akCancel, akRotate   ## akRotate: D19 (exo-3dc), borsh tag 4
 
   MsigAction* = object
     case kind*: ActionKind
@@ -113,7 +113,10 @@ type
       program*: Key32
       rows*: seq[MsigRow]
       data*: seq[byte]
-    of akConfig: changes*: seq[MsigChange]
+    of akConfig, akRotate:
+      changes*: seq[MsigChange]
+      successorKey*: Key32         ## akRotate: the successor's create key (ck'), fresh
+      successor*: Key32            ## akRotate: the successor's account (A'), a private PDA under a new group secret
     of akCancel: nonces*: seq[uint64]
 
   MsigProposal* = object
@@ -138,7 +141,7 @@ type
     key*: Key32
     sig*: seq[byte]                ## 64
 
-  InstrKind* = enum ikCreate, ikExecute, ikQueue, ikExecuteQueued, ikSpend
+  InstrKind* = enum ikCreate, ikExecute, ikQueue, ikExecuteQueued, ikSpend, ikSweep   ## ikSweep: D19, tag 5
 
   MsigInstruction* = object
     case kind*: InstrKind
@@ -155,6 +158,22 @@ type
       spendApprovals*: seq[MsigSigned]
       period*: uint64
       periodMs*: uint64
+    of ikSweep: discard           ## at a retired multisig: forward its balance to the successor; unsigned
+
+  MsigRetired* = object
+    ## A retired multisig's record (D19), stored in place of its state; its first byte is
+    ## RetiredMark where a state's is its version.
+    createKey*: Key32
+    epoch*: uint64                 ## the epoch the successor started at
+    successor*: Key32              ## the successor's account: every balance found here goes there
+
+  MsigHandover* = object
+    ## What a rotating multisig sends its successor (D19): the state it starts with. A message
+    ## from the program to itself, never signed.
+    to*: Key32
+    state*: MsigState
+
+const RetiredMark* = 0x52'u8       ## msig_core::RETIRED
 
 proc bad(msg: string) {.noreturn.} = raise newException(MsigDecodeError, msg)
 proc need32(b: seq[byte], what: string) =
@@ -219,6 +238,10 @@ proc enc(b: var seq[byte], a: MsigAction) =
   of akCancel:
     b.u32(uint32(a.nonces.len))
     for n in a.nonces: b.u64(n)
+  of akRotate:
+    b.k32(a.successorKey, "a successor's create key"); b.k32(a.successor, "a successor's account")
+    b.u32(uint32(a.changes.len))
+    for c in a.changes: b.enc(c)
 proc enc(b: var seq[byte], p: MsigProposal) =
   b.k32(p.multisig); b.k32(p.zone); b.u64(p.epoch); b.u64(p.nonce); b.enc(p.action)
   b.u64(p.expiresMs); b.k32(p.proposer)
@@ -244,6 +267,7 @@ proc enc(b: var seq[byte], i: MsigInstruction) =
   of ikQueue: b.enc(i.proposal); b.encSigned(i.approvals); b.encOpt(i.executor); b.u64(i.atMs)
   of ikExecuteQueued: b.enc(i.proposal); b.encOpt(i.executor); b.u64(i.atMs)
   of ikSpend: b.enc(i.spend); b.encSigned(i.spendApprovals); b.u64(i.period); b.u64(i.periodMs)
+  of ikSweep: discard
 
 proc `==`*(a, b: MsigChange): bool =
   ## Equal exactly when their bytes are: what a signature covers is the only identity.
@@ -352,6 +376,10 @@ proc raction(r: var Reader): MsigAction =
     var a = MsigAction(kind: akCancel)
     for _ in 0 ..< r.rlen(8): a.nonces.add r.ru64()
     a
+  of akRotate:
+    var a = MsigAction(kind: akRotate, successorKey: r.rfixed(32), successor: r.rfixed(32))
+    for _ in 0 ..< r.rlen(1): a.changes.add r.rchange()
+    a
 
 proc rproposal(r: var Reader): MsigProposal =
   result.multisig = r.rfixed(32); result.zone = r.rfixed(32); result.epoch = r.ru64()
@@ -388,6 +416,7 @@ proc rinstruction(r: var Reader): MsigInstruction =
                        nonce: r.ru64(), to: r.rfixed(32), amount: r.ru128(), expiresMs: r.ru64())
     MsigInstruction(kind: ikSpend, spend: sp, spendApprovals: r.rsignedVec(), period: r.ru64(),
                     periodMs: r.ru64())
+  of ikSweep: MsigInstruction(kind: ikSweep)
 
 proc decodeInstruction*(b: openArray[byte]): MsigInstruction =
   ## The core instruction, exact bytes only (the inverse of `borsh`).
@@ -417,9 +446,7 @@ proc decodeMsigConfig*(b: openArray[byte]): MsigConfig =
   result = r.rconfig()
   if r.i != r.b.len: bad("trailing bytes after the config")
 
-proc decodeMsigState*(b: openArray[byte]): MsigState =
-  ## The program's shard of the multisig's account. A partial or padded shard is refused.
-  var r = Reader(b: @b)
+proc rstate(r: var Reader): MsigState =
   result.version = r.ru8()
   if result.version != 1: bad("unknown state version " & $result.version)
   result.zone = r.rfixed(32); result.createKey = r.rfixed(32); result.epoch = r.ru64()
@@ -428,7 +455,26 @@ proc decodeMsigState*(b: openArray[byte]): MsigState =
   result.nonceBase = r.ru64(); result.consumed = r.rfixed(32)
   for _ in 0 ..< r.rlen(56):
     result.queue.add MsigQueued(nonce: r.ru64(), proposalId: r.rfixed(32), etaMs: r.ru64(), expiresMs: r.ru64())
+
+proc decodeMsigState*(b: openArray[byte]): MsigState =
+  ## The program's shard of the multisig's account. A partial or padded shard is refused.
+  var r = Reader(b: @b)
+  result = r.rstate()
   if r.i != r.b.len: bad("trailing bytes after the state")
+
+proc decodeRetired*(b: openArray[byte]): MsigRetired =
+  ## A retired multisig's record (D19): RetiredMark ‖ create key ‖ epoch ‖ successor, exactly.
+  var r = Reader(b: @b)
+  if r.ru8() != RetiredMark: bad("not a retired record")
+  result.createKey = r.rfixed(32); result.epoch = r.ru64(); result.successor = r.rfixed(32)
+  if r.i != r.b.len: bad("trailing bytes after the retired record")
+
+proc decodeHandover*(b: openArray[byte]): MsigHandover =
+  ## The handover a rotation sends its successor (D19): its account, then the state, exactly.
+  var r = Reader(b: @b)
+  result.to = r.rfixed(32)
+  result.state = r.rstate()
+  if r.i != r.b.len: bad("trailing bytes after the handover")
 
 # ── a private note (exo-efa): the multisig's account as a member decrypts it ──────────
 type
@@ -446,18 +492,22 @@ proc decodeNote*(b: openArray[byte]): MsigNote =
   if r.i != r.b.len: bad("trailing bytes after the note")
 
 proc noteState*(n: MsigNote, program: Key32): Option[MsigState] =
-  ## The multisig's state: the program's own shard of its note.
+  ## The multisig's state: the program's own shard of its note. None once it is retired (D19):
+  ## `noteRetired` reads that record.
   for (p, d) in n.shards:
-    if p == program and d.len > 0: return some(decodeMsigState(d))
+    if p == program and d.len > 0 and d[0] != RetiredMark: return some(decodeMsigState(d))
+
+proc noteRetired*(n: MsigNote, program: Key32): Option[MsigRetired] =
+  ## The retired record a rotated multisig's note holds in place of its state (D19), if it does.
+  for (p, d) in n.shards:
+    if p == program and d.len > 0 and d[0] == RetiredMark: return some(decodeRetired(d))
 
 proc noteBalance*(n: MsigNote): UInt128 =
   ## The vault: the note's native shard (u128 LE), 0 when it has none.
   for (p, d) in n.shards:
     if p == newSeq[byte](32) and d.len == 16: return UInt128.fromBytesLE(d)
 
-proc encodeMsigState*(s: MsigState): seq[byte] =
-  ## For in-process models and tests; the chain's bytes come from the program.
-  var b: seq[byte]
+proc enc(b: var seq[byte], s: MsigState) =
   b.u8(s.version); b.k32(s.zone); b.k32(s.createKey); b.u64(s.epoch); b.enc(s.config)
   b.u32(uint32(s.usage.len))
   for u in s.usage: b.u32(u.id); b.u64(u.period); b.u128(u.used)
@@ -466,7 +516,16 @@ proc encodeMsigState*(s: MsigState): seq[byte] =
   b.add s.consumed
   b.u32(uint32(s.queue.len))
   for q in s.queue: b.u64(q.nonce); b.k32(q.proposalId); b.u64(q.etaMs); b.u64(q.expiresMs)
-  b
+
+proc encodeMsigState*(s: MsigState): seq[byte] =
+  ## For in-process models and tests; the chain's bytes come from the program.
+  result.enc(s)
+
+proc borsh*(r: MsigRetired): seq[byte] =
+  result.u8(RetiredMark); result.k32(r.createKey); result.u64(r.epoch); result.k32(r.successor)
+
+proc borsh*(h: MsigHandover): seq[byte] =
+  result.k32(h.to); result.enc(h.state)
 
 # ── what a signature covers (§4) ─────────────────────────────────────────────
 proc bytesOf(s: string): seq[byte] =
@@ -594,6 +653,8 @@ proc actionJson*(a: MsigAction): JsonNode =
                 "data": hexOf(a.data)}
   of akConfig: %*{"kind": "config", "changes": a.changes.mapIt(changeJson(it))}
   of akCancel: %*{"kind": "cancel", "nonces": a.nonces.mapIt($it)}
+  of akRotate: %*{"kind": "rotate", "createKey": hexOf(a.successorKey), "successor": hexOf(a.successor),
+                  "changes": a.changes.mapIt(changeJson(it))}
 
 proc proposalJson*(p: MsigProposal): JsonNode =
   %*{"multisig": hexOf(p.multisig), "zone": hexOf(p.zone), "epoch": $p.epoch, "nonce": $p.nonce,

@@ -27,6 +27,9 @@ type
     state*: MsigState
     balance*: UInt128             ## the vault: the account's native balance
     height*: uint64
+    retired*: bool                ## D19: the account holds a retired record, not a state (found is false)
+    successor*: seq[byte]         ## …naming the successor every balance found here goes to
+    retiredEpoch*: uint64         ## …and the epoch the successor started at
 
   MsigSent* = object
     ok*: bool
@@ -62,7 +65,7 @@ proc msigShards*(program, account: seq[byte], ins: MsigInstruction): seq[LezShar
   result = @[LezShard(account: account, program: program)]
   proc pay(to: seq[byte]): seq[LezShard] = @[nativeShard(account), nativeShard(to)]
   case ins.kind
-  of ikCreate, ikQueue: discard
+  of ikCreate, ikQueue, ikSweep: discard
   of ikSpend: result.add pay(ins.spend.to)
   of ikExecute, ikExecuteQueued:
     let a = ins.proposal.action
@@ -70,7 +73,7 @@ proc msigShards*(program, account: seq[byte], ins: MsigInstruction): seq[LezShar
     of akTransfer: result.add pay(a.to)
     of akCall:
       for r in a.rows: result.add LezShard(account: r.account, program: r.program)
-    of akConfig, akCancel: discard
+    of akConfig, akCancel, akRotate: discard   # a rotation is private only (D19): its prover builds the rest
 
 proc msigActors*(program, account: seq[byte], ins: MsigInstruction): seq[LezActor] =
   ## LEZ v0.4 (roadmap M3): the public actors a transaction declares, as the program's v0.4 host
@@ -78,7 +81,7 @@ proc msigActors*(program, account: seq[byte], ins: MsigInstruction): seq[LezActo
   ## touches. A call's rows are each an actor, its target first.
   result = @[LezActor(account: account, program: program)]
   case ins.kind
-  of ikCreate, ikQueue: discard
+  of ikCreate, ikQueue, ikSweep: discard
   of ikSpend: result.add @[nativeActor(account), nativeActor(ins.spend.to)]
   of ikExecute, ikExecuteQueued:
     let a = ins.proposal.action
@@ -86,7 +89,7 @@ proc msigActors*(program, account: seq[byte], ins: MsigInstruction): seq[LezActo
     of akTransfer: result.add @[nativeActor(account), nativeActor(a.to)]
     of akCall:
       for r in a.rows: result.add LezActor(account: r.account, program: r.program)
-    of akConfig, akCancel: discard
+    of akConfig, akCancel, akRotate: discard   # a rotation is private only (D19): its prover builds the rest
 
 proc msigAdmission*(program, createKey: seq[byte], ins: MsigInstruction): seq[LezEvidence] =
   ## v0.4: a Create on a public PDA no one has used yet is admitted by evidence that it is the PDA
@@ -125,8 +128,13 @@ method readMsig*(c: MsigLive, account: seq[byte]): MsigRead =
   result = MsigRead(height: h, balance: a.balance)
   for (prog, data) in a.shards:
     if prog == c.program and data.len > 0:
-      result.found = true
-      result.state = decodeMsigState(data)
+      if data[0] == RetiredMark:
+        # D19: a retired record names its successor; there is no state to act on here
+        let r = decodeRetired(data)
+        (result.retired, result.successor, result.retiredEpoch) = (true, r.successor, r.epoch)
+      else:
+        result.found = true
+        result.state = decodeMsigState(data)
 
 method sendMsig*(c: MsigLive, shards: seq[LezShard], instruction: seq[byte]): MsigSent =
   ## One public transaction to the program, from this member's funded account, which pays its

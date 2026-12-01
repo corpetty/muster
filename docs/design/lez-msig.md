@@ -1,7 +1,7 @@
 # lez-msig: an M-of-N multisig on LEZ, private by default, run from a muster room
 
 Status: **built and released** for LEZ v0.3 and v0.4 (muster-v0.4.0, 2026-11-23); updated
-2026-11-26. Epic exo-0d3; RFP-005, `logos-co/rfp` `RFPs/RFP-005-multisig-and-coordination.md`.
+2026-12-01 (D19's room flow, D20). Epic exo-0d3; RFP-005, `logos-co/rfp` `RFPs/RFP-005-multisig-and-coordination.md`.
 Scope and milestones are the accepted proposal
 ([`docs/proposals/RFP-005-lez-msig.md`](../proposals/RFP-005-lez-msig.md), logos-co/rfp#299), and
 progress against it is kept on the issue (its Progress section), with the engineering detail in [`RFP-005-roadmap.md`](../proposals/RFP-005-roadmap.md). This document is
@@ -253,7 +253,7 @@ section is the summary.
 - **Removal.** Removing a member re-keys the room forward at once (F-16). The GMS cannot be
   revoked, so the removed member can still *read* the multisig's state, and can *stall* it by
   consuming `A`. They can never *spend*. How the others leave them behind depends on the line:
-  - **v0.4, rotation (D19, exo-3dc; the program side is built, the room's flow is not).** The approval that removes a member also retires
+  - **v0.4, rotation (D19, exo-3dc; built, on the next program, D20).** The approval that removes a member also retires
     the vault, hands its configuration to a successor at a new PDA under a new GMS, and moves the
     balance there, in the same transaction.
   - **v0.3, migration (D11).** The remaining members create a new multisig under a new GMS, then
@@ -267,7 +267,12 @@ onto signatures instead of seats.
 **Built (program side, 2026-11-26).** The rules are in `msig_core` (`apply_stored`, `adopt`,
 `forward`; `core/tests/rotation.rs`). The v0.4 guest and host are in `lez04` (`rotate_tx`, `sweep_tx`,
 `fee_sweep_tx`; `host/tests/v04_rotation.rs`, on LEE's own state with dev-mode proofs). The guest is
-built into `lez04/artifacts/msig-next.bin` and is **not deployed**. Muster's room flow is still to do.
+built into `lez04/artifacts/msig-next.bin` and is **not deployed** to the devnet.
+
+**Built (the room, 2026-12-01).** `coordination/msig_rotation.nim`, the prover's `feeSweep`, `rotate` and
+`sweep` modes (`lez_msig_v04_module` 0.2.1), and "Remove (rotates the multisig)" in the room. Shown on a
+local v0.4 zone with dev-mode proofs (`lez_msig_private_e2e` §13), and in the room without a chain
+(`msig_rotation_test`). What the room does is in §8, "Rotation from the room".
 
 **The action.** One new `Action` variant, appended (borsh tag 4):
 
@@ -455,6 +460,62 @@ through the quorum and the time lock. A spend under it is a room intent of its o
 - **Tested** against the real program in `lez_msig_live_e2e` §8: a limit added, one signer
   spending alone, and an over-limit spend refused.
 
+**Rotation from the room (built, exo-3dc; D19, D20).** On a private multisig whose program can rotate,
+removing a member is a rotation (`coordination/msig_rotation.nim`):
+- **Proposing.** The proposer's client draws a fresh create key `ck'` and group secret GMS'. It seals
+  GMS' to each member who stays, as `lmsig/<ck'>/gms/<who>`, and to no one else: never to the member
+  who leaves, never to the program. It derives `A'` through the prover's `derive`, records the
+  successor as `lmsig/<ck>/rotate/<ck'>` (author-signed: the successor, and who stays, each with the
+  approval key the multisig already binds to them), then proposes the `Rotate`. The proposer must
+  stay, since whoever draws GMS' knows it. The room reads the record as a ceremony already joined
+  (`successorOf`), which nobody joins or creates.
+- **Approving.** Before signing, each approver's client checks four things, and refuses to sign
+  otherwise (invariant 1):
+  - the proposer's record names the proposal's successor and exactly the members the changes leave;
+  - GMS' was sealed to exactly them;
+  - it holds a copy of GMS' itself;
+  - `A'` derives from `(P, ck', GMS')`.
+
+  The check gates signing, never counting (the driver's `successorCheck`, set by the host), so a
+  client that cannot check still folds the room. The member who leaves holds no copy of GMS', so
+  their client checks the record and the seals only, and may approve their own removal: every member
+  who stays checked the successor (the proposer by proposing), and a 2-of-2 can remove one.
+  Only the proposer's seals count, as only theirs open, so a seal anyone else publishes under `ck'`
+  blocks nothing. The room reads records in canonical order, and once a `Rotate` names `ck'` only a
+  record by its proposer counts, so a rival record for the same key changes no one's fold.
+- **The threshold after.** The person may choose it. Otherwise it is kept while the approvers who
+  stay still weigh enough, and lowered to their whole weight when they do not (a 2-of-2 removing one
+  becomes 1 of 1), which the room and the card say.
+- **Settling.** `coordinate_submit` sends the `Execute` (or, under a time lock, the `ExecuteQueued`
+  once the lock ends; the `Queue` before it is an ordinary instruction) through the prover's `rotate` mode. The
+  prover sweeps the old fee account into the successor's in a transaction of its own, and waits for
+  the zone to include it. Then it proves the rotation, and answers the retired note, the
+  successor's first note and its fee note. If the rotation then fails, the answer still carries the
+  sweep's notes and whether the zone included the sweep: only then are they learned, so the
+  successor's fee note reaches the members who stay and a retry pays from it. A sweep sent but not
+  seen included is learned by no one (a scan finds it once it lands).
+  The settlement is final once the old account's note is the retired record naming that successor.
+- **After.** The settling member's client seals the retired note and the swept fee note to the
+  members who stay only, and the successor's notes under `ck'` through the successor's own seam.
+  Then any member who stays discloses the successor, from the room, once its first note is there
+  (`successorDisclosuresDue`, on every tick; idempotent), with the old create key in its `lineage`, so
+  each member's approval key for it is the one they already hold. A note that arrives late, or a
+  settling client that restarted, does not lose it.
+
+  The room's change fold applies a final `Rotate`'s changes as it applies a config change's, so the
+  member who left is re-keyed out by the same path as an executed removal (F-16). The old account
+  stays in the room, read-only and retired, naming its successor. The compose policy follows the
+  successor.
+- **Late deposits.** The client of the lowest member who stayed (`sweepSteward`) asks the prover to
+  sweep each retired vault once a minute. The sweep collects payments to the retired address from
+  the room's cursor, takes whatever the retired note holds, and forwards both to the successor in
+  one transaction, the fee from the successor's fee account. With nothing there, the prover proves
+  nothing. Any member who stayed can sweep by hand (`lez_msig_sweep`). The member who left cannot:
+  they hold no copy of GMS'.
+- **A program that predates rotation, or v0.3.** The room refuses a rotation (`rotation-unsupported`)
+  and names D11's migration. It also refuses a remove-member config change on a private multisig
+  that can rotate (`rotate-instead`), since in place the member who leaves keeps the group secret.
+
 **Approval keys from accounts members shared (built, exo-1f9).** By default each member's
 client derives a fresh approval key for each multisig. A member may instead share an account
 of their own with the room (`coordinate_disclose_my_account`): its key signs a hash-input
@@ -550,6 +611,7 @@ The `ConversationCrypto` seam is where a chat-module binding goes once chat ship
 | D16 | inherited seed authority on 0.4 | forbid `Call`; allow it and say what it means | allow it and say so: on 0.4 a seed granted to a call's target reaches everything the target calls, so a `Call` hands the vault to that whole call tree. The `targets` allowlist is the guard, and the card must name it. Spending limits never bound a `Call` |
 | D17 | the fee on a private execution (0.4: no longer exempt, paid in the proof by a private account with an authorization key; a PDA cannot) | the executor's own private account; a group fee account from the GMS (`FeeOnly`); the vault through a program-sent credit (unverified, a core change) | **decided 2026-11-20:** a group fee account derived from the GMS (LEE's `derive_regular_shared_account_keys`, id `SHA-256("lez-msig/v1/fee-account" ‖ create_key)`, `msig_host04::fee_derivation_id`), witnessed `FeeOnly`, so no member's account appears and the module still receives no key. Shown on LEE 0.4.0-rc3 state with dev-mode proofs (`lez04/host/tests/v04_private_fee.rs`): it pays a private Create's fee, a nullifier-key witness cannot pay (`FeePayerWithoutAuthorization`), and the PDA cannot pay its own. Its cost: members top it up (`Msig::top_up_fee_tx`: a public account's transfer promoted into the fee account, which pays that transaction's own fee out of the credit, so a group starts with no funds), and anyone holding the GMS (a removed member included) can drain it. D19's rotation moves to a new GMS, hence a new fee account; the rotation should sweep the old one in the same transaction |
 | D18 | the program's identity on a private execution (0.4 discloses it by default) | disclosed; deployed immutable and proved undisclosed; a shadow program | **decided 2026-11-20:** deploy immutable and prove with an undisclosed image claim (`Msig::with_undisclosed`, LEE's `ProgramCatalog::with_undisclosed`), which keeps v0.3's property and lets the public posture exist at the same program. Shown on LEE 0.4.0-rc3 state (`lez04/host/tests/v04_undisclosed.rs`): a default proof names the program; an undisclosed one carries only a commitment-set root, the program's account appears nowhere in the transaction, and the zone accepts it; a claim against a header the zone never saw is refused. The devnet program is already immutable |
+| D20 | which program a prover proves for, once a new image exists (D19's next guest has a new image, so a new program id and new private PDAs; the deployed devnet program cannot rotate) | one prover per program image (a module per program); a setting naming the image; embed both guests and pick by the image the program's loader header on the zone names | **decided 2026-12-01** (exo-3dc): embed both guests (`artifacts/msig.bin` and `msig-next.bin`, `methods/build.rs`) and pick per request by the image read from the zone (`exec.rs` `guest_for`; any other image is `wrong-program`). One module, `lez_msig_v04_module` 0.2.1, keeps proving for every multisig on the deployed program and proves rotation-capable transactions on the next one. Its `derive` answers whether the program can rotate, and the room asks before offering a rotation. A multisig on the deployed program cannot rotate: the prover refuses (`rotation-unsupported`), and the room names D11's migration. The executor already read the header on every request (D18), so this costs one more read, cached per program. Once the next program is deployed and replaces `msig.bin`, a later guest takes the "next" slot in the same way |
 | D19 | removing a member when the group secret cannot be revoked (0.4) | migrate in a separate flow (D11); rotate in the program | **decided 2026-11-26** (the accepted proposal; to build: exo-3dc): rotate in the program, after James Zaki's 0.4 multisig (`jzaki/jz-progs`, `example_progs/multisig`). The approved removal retires the vault and hands its config to a successor at a new PDA under a new group secret, moving the whole balance, in the same transaction. A retired vault refuses everything but a sweep that forwards late deposits. It replaces D11's separate migration on 0.4. **Refined 2026-11-26** (§7, "D19 in detail"): a core change, but an appended `Action::Rotate` and `Instruction::Sweep`, so no existing bytes change and the tags stay `v1`; the successor takes a fresh create key, because LEE binds one account per `(program, seed)` in a transaction; the old fee account is swept to the new one in the transaction before, because a transaction has one root call and the program does not hold the fee account |
 
 ## 10. Measured (RFP P.1, P.2)

@@ -3412,7 +3412,7 @@ dependencies = [
 
 [[package]]
 name = "lez_msig_v04_module"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "hex",
  "lee",

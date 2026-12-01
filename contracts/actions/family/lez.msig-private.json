@@ -872,6 +872,382 @@
           "observer": "room-member"
         }
       ]
+    },
+    {
+      "id": "lez.msig-private/remove",
+      "name": "Remove a member, rotating the private multisig (LEZ v0.4)",
+      "area": "family",
+      "family": "lez.msig-private",
+      "kind": "lez-msig",
+      "status": "built",
+      "summary": "On a private multisig whose program can rotate (D19, the next program), removing a member is a rotation: the proposer's client draws a fresh create key and group secret, seals the secret to the members who stay and to no one else, derives the successor through the prover, records it in the room and proposes a Rotate. Every approver's client re-derives the successor from the secret sealed to it and refuses to sign otherwise. Settled, the old fee account is swept to the successor's, then ONE transaction retires the vault, hands its settings, without the member, to the successor and moves the whole balance there; the queue is cancelled. The successor is disclosed with the old create key in its lineage, and the member who left is re-keyed out of the room. On the deployed program, which predates rotation, the room refuses it and names D11's migration.",
+      "steps": [
+        {
+          "step": "propose",
+          "who": "a member who stays, through \"Remove (rotates the multisig)\"",
+          "does": "coordinate_propose_lez_msig {kind: rotate, remove}: a fresh create key and group secret; the secret sealed to each member who stays (lmsig/<ck'>/gms/<who>); the successor derived by the prover's derive and recorded (lmsig/<ck>/rotate/<ck'>, author-signed); the Rotate proposed, which is the proposer's own approval.",
+          "signs": "the proposer's approval key over the Rotate (zone, account, epoch, nonce, expiry, the successor's create key and account)",
+          "reveals": [
+            {
+              "field": "the successor's create key and account, who leaves, the new secret sealed to each who stays",
+              "observer": "room-member"
+            }
+          ],
+          "evidence": [
+            "module/tests/msig_rotation_test.nim",
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "step": "approve",
+          "who": "each member, the one who leaves included",
+          "does": "coordinate_contribute: a member who stays re-derives the successor from the secret sealed to it, checks the record names exactly the members who stay and that the secret went to them only (the proposer's seals; anyone else's count for nothing), and signs; otherwise it refuses and signs nothing. The member who leaves holds no copy, so their client checks the record and the seals only, and may approve their own removal.",
+          "signs": "the member's approval key over the Rotate",
+          "reveals": [
+            {
+              "field": "who approved",
+              "observer": "room-member"
+            }
+          ],
+          "evidence": [
+            "module/tests/msig_rotation_test.nim",
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "step": "settle",
+          "who": "any member who stays, through Settle on-chain",
+          "does": "coordinate_submit: the Execute (under a time lock, the Queue as an ordinary instruction, then the ExecuteQueued) through the prover's rotate mode, which sweeps the old fee account into the successor's (a transaction of its own, waited for), then proves ONE transaction: the vault retires, the successor is created with the settings and the whole balance. The retired note and the successor's first notes are sealed to the members who stay; any member who stays then discloses the successor.",
+          "signs": "nothing on chain; the approvals are verified inside the proof",
+          "reveals": [
+            {
+              "field": "two transactions of nullifiers, commitments and proofs; the successor's recovery binding",
+              "observer": "chain-observer"
+            },
+            {
+              "field": "the retired record, the successor's state and balance",
+              "observer": "room-member"
+            }
+          ],
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim",
+            "module/tests/msig_rotation_seam_test.nim",
+            "programs/lez-msig/lez04/host/tests/v04_rotation.rs"
+          ]
+        }
+      ],
+      "refusals": [
+        {
+          "what": "a successor that does not derive from the group secret sealed to the approver",
+          "why": "the approver's client refuses to sign (invariant 1): an account only the proposer could derive would hand the vault to no one else",
+          "evidence": [
+            "module/tests/msig_rotation_test.nim"
+          ]
+        },
+        {
+          "what": "a group secret also sealed to the member who leaves, or to anyone else",
+          "why": "every approver's client refuses to sign",
+          "evidence": [
+            "module/tests/msig_rotation_test.nim"
+          ]
+        },
+        {
+          "what": "the member proposing their own removal",
+          "why": "the proposer draws the new secret, so they must stay: another member proposes it",
+          "evidence": [
+            "module/tests/msig_rotation_test.nim"
+          ]
+        },
+        {
+          "what": "a rotation on the deployed program, or on LEZ v0.3",
+          "why": "rotation-unsupported: that program predates rotation; its members move by D11's migration",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "what": "a seal of a group secret under the successor's key by anyone but the proposer, or a rival record for the same key",
+          "why": "counted by no one: only the proposer's seals and record count, read in canonical order",
+          "evidence": [
+            "module/tests/msig_rotation_test.nim"
+          ]
+        }
+      ],
+      "hosted": [
+        "coordinate_propose_lez_msig",
+        "coordinate_contribute",
+        "coordinate_submit",
+        "lez_msig_state"
+      ],
+      "ui": "Room → accounts → the multisig: \"Remove (rotates the multisig)\" beside each other member, saying what happens; on a program that predates rotation, D11's way in words. The card reads \"Removes … by rotating the multisig\", the threshold after, that the queue is cancelled and where the vault moves. A rotated multisig reads as retired, naming its successor. Run from a room on a local LEZ v0.4 zone (lez_msig_private_e2e §13); not yet seen on a display.",
+      "invariants": [
+        1,
+        2,
+        4,
+        5,
+        7,
+        8,
+        10
+      ],
+      "claims": [
+        {
+          "claim": "The member who leaves never receives the successor's group secret, so they cannot read or build anything at the successor",
+          "credibility": "imperative"
+        },
+        {
+          "claim": "Every approver's client re-derives the successor from the secret sealed to it before signing",
+          "credibility": "imperative"
+        },
+        {
+          "claim": "The vault, its whole balance and the fee account's move in the approved transactions; the old vault refuses everything but a sweep",
+          "credibility": "imperative"
+        },
+        {
+          "claim": "The member who left keeps what they could read until the rotation",
+          "credibility": "exposed",
+          "party": "room-member"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "test",
+          "path": "module/tests/lez_msig_private_e2e.nim"
+        },
+        {
+          "kind": "test",
+          "path": "module/tests/msig_rotation_test.nim"
+        },
+        {
+          "kind": "test",
+          "path": "programs/lez-msig/lez04/host/tests/v04_rotation.rs"
+        },
+        {
+          "kind": "test",
+          "path": "module/tests/msig_rotation_seam_test.nim"
+        }
+      ],
+      "unverified": [
+        "Run in dev mode only.",
+        "The next program is not deployed on the devnet.",
+        "The module's refusal of a remove-member config change on a multisig that can rotate (rotate-instead) has no test."
+      ],
+      "try": [],
+      "requirements": [
+        {
+          "kind": "environment",
+          "name": "lez:<zone>",
+          "party": "instance",
+          "class": "infra",
+          "target": "lez:<zone>",
+          "field": "",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "kind": "infra",
+          "name": "lez-rpc",
+          "party": "instance",
+          "class": "infra",
+          "target": "lez-rpc",
+          "field": "",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "kind": "infra",
+          "name": "lez-msig-program",
+          "party": "instance",
+          "class": "infra",
+          "target": "the program's account id on the zone (Settings → lez-msig-program)",
+          "field": "",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "kind": "module",
+          "name": "lez_msig_module",
+          "party": "instance",
+          "class": "infra",
+          "target": "lez_msig_v04_module 0.2.1 or later, which proves for both the deployed program and the next one (D20); only the next one can rotate",
+          "field": "",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "kind": "authority",
+          "name": "lez-msig-key",
+          "party": "contributor",
+          "class": "authority",
+          "target": "each member's approval key for this multisig, derived in their keystore",
+          "field": "members",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        }
+      ],
+      "disclosure": [
+        {
+          "field": "two transactions of nullifiers, commitments and proofs; the successor's recovery binding",
+          "when": "settle",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ],
+          "observer": "chain-observer"
+        },
+        {
+          "field": "the successor's create key and account, who leaves, the approvals, the retired and new notes (to those who stay)",
+          "when": "propose",
+          "evidence": [
+            "module/tests/msig_rotation_test.nim"
+          ],
+          "observer": "room-member"
+        }
+      ]
+    },
+    {
+      "id": "lez.msig-private/sweep",
+      "name": "Sweep a retired private multisig into its successor (LEZ v0.4)",
+      "area": "family",
+      "family": "lez.msig-private",
+      "kind": "lez-msig",
+      "status": "built",
+      "summary": "What reaches a rotated (retired) vault later, a deposit proved into its note or a payment to its address from outside the group, is forwarded to its successor in one private transaction (Instruction::Sweep, unsigned: it can only finish the move the quorum approved), the fee from the successor's fee account. The client of one member who stayed watches for it and sweeps; any member who stayed may also do it by hand. With nothing there, the prover proves nothing.",
+      "steps": [
+        {
+          "step": "act",
+          "who": "the client of the lowest member who stayed, by itself; or any member who stayed, through lez_msig_sweep",
+          "does": "the prover's sweep mode collects deposits paid to the retired address from the room's cursor and forwards them, and whatever the retired note holds, to the successor; the new notes are sealed to the members who stay.",
+          "signs": "nothing",
+          "reveals": [
+            {
+              "field": "a nullifier, commitments and a proof; each collected deposit's nullifier",
+              "observer": "chain-observer"
+            },
+            {
+              "field": "the amount swept and the successor's new balance",
+              "observer": "room-member"
+            }
+          ],
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim",
+            "programs/lez-msig/lez04/host/tests/v04_rotation.rs"
+          ]
+        }
+      ],
+      "refusals": [
+        {
+          "what": "a sweep with nothing in the retired vault and nothing paid to its address",
+          "why": "nothing-to-sweep: the prover proves nothing and sends nothing",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "what": "a sweep by the member who left",
+          "why": "they hold no copy of the successor's group secret, so their client cannot build it",
+          "evidence": [
+            "programs/lez-msig/lez04/host/tests/v04_rotation.rs"
+          ]
+        }
+      ],
+      "hosted": [
+        "lez_msig_sweep",
+        "lez_msig_state"
+      ],
+      "ui": "No button yet: the steward's client sweeps by itself. A retired multisig reads as retired, naming its successor and what it holds.",
+      "invariants": [
+        3,
+        4,
+        8
+      ],
+      "claims": [
+        {
+          "claim": "A retired vault forwards only to the successor its rotation named",
+          "credibility": "imperative"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "test",
+          "path": "module/tests/lez_msig_private_e2e.nim"
+        },
+        {
+          "kind": "test",
+          "path": "programs/lez-msig/lez04/host/tests/v04_rotation.rs"
+        }
+      ],
+      "unverified": [
+        "Run in dev mode only."
+      ],
+      "try": [],
+      "requirements": [
+        {
+          "kind": "environment",
+          "name": "lez:<zone>",
+          "party": "instance",
+          "class": "infra",
+          "target": "lez:<zone>",
+          "field": "",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "kind": "infra",
+          "name": "lez-rpc",
+          "party": "instance",
+          "class": "infra",
+          "target": "lez-rpc",
+          "field": "",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "kind": "infra",
+          "name": "lez-msig-program",
+          "party": "instance",
+          "class": "infra",
+          "target": "the program's account id on the zone (Settings → lez-msig-program)",
+          "field": "",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        },
+        {
+          "kind": "module",
+          "name": "lez_msig_module",
+          "party": "instance",
+          "class": "infra",
+          "target": "lez_msig_v04_module 0.2.1 or later, which proves for both the deployed program and the next one (D20); only the next one can rotate",
+          "field": "",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ]
+        }
+      ],
+      "disclosure": [
+        {
+          "field": "a nullifier, commitments and a proof",
+          "when": "act",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ],
+          "observer": "chain-observer"
+        },
+        {
+          "field": "the amount swept, the new notes",
+          "when": "act",
+          "evidence": [
+            "module/tests/lez_msig_private_e2e.nim"
+          ],
+          "observer": "room-member"
+        }
+      ]
     }
   ]
 }
