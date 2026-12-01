@@ -6,7 +6,8 @@ name: LEZ e2e
 # (live_public), the private posture (live_private), and the room's flow (lez_msig_live_e2e).
 # The second job, lez-msig-v04, does the same for the LEZ v0.4 port (programs/lez-msig/lez04) on a
 # local LEZ v0.4.0-rc3 zone: live_public04, live_private04, live_exec04, and the room's private
-# posture through msig_exec04 (lez_msig_private_e2e). Every proof is a dev-mode receipt.
+# posture through msig_exec04 (lez_msig_private_e2e), and D19's rotation on the next program
+# (msig-next.bin, deployed beside the current one). Every proof is a dev-mode receipt.
 # Real-proving runs are too slow for a hosted runner; they are BENCHMARKS.md's.
 
 on:
@@ -207,13 +208,19 @@ jobs:
           mkdir -p ~/.cache/muster/risc0
           test -x ~/.cache/muster/risc0/bin/r0vm \
             || cargo install risc0-r0vm --version 3.0.5 --locked --root ~/.cache/muster/risc0
-      - name: A local LEZ v0.4.0-rc3 zone, the program deployed
+      # Both guests (exo-3dc): the deployed program (msig.bin), which every step but the rotation
+      # runs on, and the next one (msig-next.bin), which can rotate (D19). The prover proves for each.
+      - name: A local LEZ v0.4.0-rc3 zone, the deployed program and the next one
         run: |
           infra/lez/localnet.sh
           infra/lez/localnet.sh deploy programs/lez-msig/lez04/artifacts/msig.bin | tee "$RUNNER_TEMP/deploy.txt"
           prog=$(grep -o 'hex [0-9a-f]\{64\}' "$RUNNER_TEMP/deploy.txt" | cut -d' ' -f2)
           test -n "$prog"
           echo "PROGRAM=$prog" >> "$GITHUB_ENV"
+          infra/lez/localnet.sh deploy programs/lez-msig/lez04/artifacts/msig-next.bin | tee "$RUNNER_TEMP/deploy-next.txt"
+          next=$(grep -o 'hex [0-9a-f]\{64\}' "$RUNNER_TEMP/deploy-next.txt" | cut -d' ' -f2)
+          test -n "$next"
+          echo "NEXT_PROGRAM=$next" >> "$GITHUB_ENV"
       - if: steps.zone-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -251,13 +258,14 @@ jobs:
           MSIG_LIVE_RPC: http://127.0.0.1:3040
           RISC0_DEV_MODE: "1"
         run: MSIG_LIVE_PROGRAM=$PROGRAM cargo test --release -p msig_host04 --locked --test live_exec04 -- --nocapture
-      - name: From a muster room, the private posture (lez_msig_private_e2e)
+      - name: From a muster room, the private posture (lez_msig_private_e2e; §13 rotates on the next program)
         env:
           OUT: ${{ runner.temp }}/e2e
           RISC0_DEV_MODE: "1"
+          TEST_TIMEOUT: "5400"
         run: |
           test -x programs/lez-msig/lez04/target/release/msig_exec04
-          MUSTER_LEZ_MSIG_PROGRAM=$PROGRAM module/tests/run-suite.sh e2e lez_msig_private
+          MUSTER_LEZ_MSIG_PROGRAM=$PROGRAM MUSTER_LEZ_MSIG_NEXT_PROGRAM=$NEXT_PROGRAM module/tests/run-suite.sh e2e lez_msig_private
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

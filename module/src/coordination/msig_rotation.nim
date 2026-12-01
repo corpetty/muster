@@ -27,11 +27,9 @@
 import std/[json, strutils, tables, sequtils, options, sysrand, algorithm]
 import ../log/log
 import ../crypto/keystore
-import ../crypto/curve25519
 import ../crypto/binding
 import ../lez/msig
 import ../drivers/lez_msig
-import ../drivers/driver
 import ./session
 import ./authorship
 import ./accounts

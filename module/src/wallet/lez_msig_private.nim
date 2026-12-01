@@ -321,7 +321,7 @@ method included*(c: MsigPrivate, hash: string): bool =
       if j.sweep and a{"inboundNext"}.getStr().len > 0:
         # nothing to sweep: the deposits' stream was read up to here
         c.inboundCursor = a{"inboundNext"}.getStr()
-      if j.rotate and a{"feeSweep"}.kind == JObject and not j.feeSwept:
+      if j.rotate and a{"feeSweep"} != nil and a{"feeSweep"}.kind == JObject and not j.feeSwept:
         # D19: the fee sweep landed and the Rotate did not: the successor's fee account holds the
         # old one's balance, so its note goes to the members who stay (a retry pays from it), and
         # the old fee account's to the multisig's members now (it is still active)

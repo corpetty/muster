@@ -25,6 +25,15 @@
 ##      into the room; Bob reads it there;
 ##   9. the recovered note is spendable: a further payment settles from it.
 ##
+## On v0.4, with D19's rotation (§13) on a program that can rotate:
+##   MUSTER_LEZ_VERSION=v0.4.0-rc3 infra/lez/localnet.sh
+##   infra/lez/localnet.sh deploy programs/lez-msig/lez04/artifacts/msig.bin        # the deployed program
+##   infra/lez/localnet.sh deploy programs/lez-msig/lez04/artifacts/msig-next.bin   # the next one
+##   (cd programs/lez-msig/lez04 && cargo build --release -p msig_host04 --bin msig_exec04)
+##   MUSTER_LEZ_VERSION=v0.4.0-rc3 TEST_TIMEOUT=5400 MUSTER_LEZ_MSIG_PROGRAM=<msig.bin's> \
+##     MUSTER_LEZ_MSIG_NEXT_PROGRAM=<msig-next.bin's> TEST_ARGS=http://127.0.0.1:3040 module/tests/run-suite.sh e2e lez_msig_private
+## (with only msig-next.bin deployed, MUSTER_LEZ_MSIG_PROGRAM naming it, every step runs there).
+##
 ## On LEZ v0.4 (exo-05f; MUSTER_LEZ_VERSION=v0.4.0-rc3, the prover lez04's msig_exec04) every
 ## transaction pays its fee inside its proof from the group's fee account (D17): before Create,
 ## Alice tops it up from her own public account, and each transaction's new fee note is sealed
@@ -32,6 +41,14 @@
 ## fresh public account only by its key. Also on v0.4: 10. a private payee; 11. a deposit from outside
 ## the group; 12. a Call from the room (exo-0db), after every member reads the fee account's balance
 ## against the next transaction's reserve (exo-8ef) and, when it cannot pay it, Alice tops it up.
+## 13. removing a member rotates the multisig (D19, exo-3dc), on the program that can rotate
+## (artifacts/msig-next.bin: MUSTER_LEZ_MSIG_NEXT_PROGRAM, or the only program when it is that one),
+## in a fresh room: Alice proposes removing Carol, the new group secret sealed to Alice and Bob only;
+## Bob re-derives the successor and approves; Bob settles: the fee account swept, then ONE transaction
+## retires the vault and moves it, 5000, to the successor; Carol opens nothing of it and the room
+## re-keys her out; the remaining two pay from the successor; an outsider's late deposit to the
+## retired address is swept forward. On the deployed program (which predates rotation) the prover
+## refuses a rotation: its multisigs move by migration (D11).
 
 import std/[os, json, strutils, sequtils, times, options, httpclient]
 import stint
@@ -50,7 +67,9 @@ import ../src/wallet/lez_msig_chain
 import ../src/wallet/lez_msig_private
 import ../src/wallet/msig_prover
 import ../src/settlement/settlement
-import ../src/coordination/[session, intent_events, intents, live, accounts, authorship, msig_room]
+import ../src/coordination/[session, intent_events, intents, live, accounts, authorship, msig_room, msig_members,
+                            msig_rotation]
+import ../src/lez/msig_gas                # feeAccountStatus
 import ./probes/live_room
 import ./probes/lez_funding
 
@@ -392,5 +411,264 @@ if v04:
     doAssert body.len > 200, "the call is on chain"
     for m in config.members: doAssert hexOf(m.key) notin body, "a member's approval key is on chain"
   echo "12. a Call from the room: the vault called the native program with its own seed, the payee paid 250, every member reads the debit OK"
+
+# ── 13. removing a member rotates the multisig (LEZ v0.4, D19, exo-3dc) ──────────
+# The program that can rotate is the next guest (artifacts/msig-next.bin). The prover proves each
+# request with the guest the program's image names, so one prover serves both programs: CI deploys
+# both and names the next one MUSTER_LEZ_MSIG_NEXT_PROGRAM; a run whose only program is the next
+# one rotates there. A fresh room, so that the member who leaves is in no other lez-msig of it.
+if v04:
+  let nextText = getEnv("MUSTER_LEZ_MSIG_NEXT_PROGRAM")
+  let rotProgram = (if nextText.len == 64: hexToBytes(nextText) else: program)
+  # the deployed program predates rotation: the prover says so, and refuses to prove one there
+  if not chains[0].rotates():
+    let refusedOp = borsh(MsigInstruction(kind: ikExecute, proposal: MsigProposal(multisig: a, zone: zone, epoch: 0, nonce: 200,
+      action: MsigAction(kind: akRotate, successorKey: newSeq[byte](32).mapIt(0x42'u8), successor: newSeq[byte](32).mapIt(0x43'u8),
+                         changes: @[MsigChange(kind: ccRemoveMember, removed: config.members[2].key)]),
+      expiresMs: 9_000_000_000_000'u64, proposer: config.members[0].key)))
+    let probe = newMsigPrivate(rpc, url, kss[0], Chain, program, PayerLabel, prover, newSeq[byte](32).mapIt(0x44'u8),
+                               newSeq[byte](32).mapIt(0x45'u8))
+    let sent = chains[0].sendRotate(refusedOp, probe)
+    doAssert sent.ok, sent.error
+    waitFor("the refusal", proc(): bool = chains[0].included(sent.hash))
+    doAssert "rotation-unsupported" in chains[0].failure(sent.hash), chains[0].failure(sent.hash)
+    echo "13. the deployed program cannot rotate: its multisig moves by migration (D11) (",
+         chains[0].failure(sent.hash)[0 ..< 40], "…) OK"
+  if rotProgram == program and not chains[0].rotates():
+    echo "13. skipped the rotation: no program that can rotate (deploy msig-next.bin, MUSTER_LEZ_MSIG_NEXT_PROGRAM)"
+  else:
+    var r13 = newRoom3("/muster/1/lez-msig-rotation-e2e/" & $epochTime().int & "/proto")
+    let ss = @[r13.alice, r13.bob, r13.carol]
+    proc poll13() =
+      for s in ss: s.poll()
+    let ids13 = kss.mapIt(memberId(it))
+    let ck13 = msigOpen(r13.alice, aliceKs, Chain, rotProgram, zone, members, 2, 0, true, private = true)
+    poll13()
+    r13.alice.msigJoin(aliceKs, ck13)
+    poll13()
+    doAssert joinInvited(r13.bob, bobKs) == 1 and joinInvited(r13.carol, room3CarolKs) == 1
+    poll13()
+    let cer13 = ceremonyOf(r13.alice.roomEvents(), r13.topic, ck13).get
+    let gms13 = groupSecretOf(r13.alice.roomEvents(), aliceKs, r13.topic, ck13).get
+    let config13 = configOf(cer13)
+    # each member's seams: the multisig's, and any successor's, sealing their notes into the room
+    proc seam(i: int, prog, gms, ck: seq[byte], cer: MsigCeremony, to: seq[string] = @[]): MsigPrivate =
+      result = newMsigPrivate(rpc, url, kss[i], Chain, prog, PayerLabel, prover, gms, ck)
+      let (s, ks, c) = (ss[i], kss[i], result)
+      result.onNote = proc(n: int, note: seq[byte], hash: string) =
+        s.publishNote(ks, cer, n, note, hash, to, cursor = c.inboundCursor)
+      result.onFeeNote = proc(n: int, note: seq[byte], hash: string) =
+        s.publishNote(ks, cer, n, note, hash, to, kind = "feenote")
+    proc refresh13(c: MsigPrivate, i: int) =
+      poll13()
+      let ck = hexOf(c.createKey)
+      let ln = latestNote(ss[i].roomEvents(), kss[i], r13.topic, ck)
+      if ln.found: c.learn(ln.n, ln.note, ln.cursor)
+      let fn = latestNote(ss[i].roomEvents(), kss[i], r13.topic, ck, kind = "feenote")
+      if fn.found: c.learnFee(fn.n, fn.note)
+    let old = @[seam(0, rotProgram, gms13, hexToBytes(ck13), cer13), seam(1, rotProgram, gms13, hexToBytes(ck13), cer13),
+                seam(2, rotProgram, gms13, hexToBytes(ck13), cer13)]
+    doAssert old[0].rotates(), "the next program can rotate"
+    let a13 = old[0].derive()
+    block:
+      let sent = old[0].topUp(50_000_000.u128)
+      doAssert sent.ok, sent.error
+      waitFor("the top-up included", proc(): bool = old[0].included(sent.hash))
+      doAssert old[0].failure(sent.hash) == "", old[0].failure(sent.hash)
+    for i in 0 .. 2: old[i].refresh13(i)
+    block:
+      let sent = old[0].sendOp(borsh(MsigInstruction(kind: ikCreate, zone: zone, config: config13)))
+      doAssert sent.ok, sent.error
+      waitFor("the Create included", proc(): bool = old[0].included(sent.hash))
+      doAssert old[0].failure(sent.hash) == "", old[0].failure(sent.hash)
+    for i in 0 .. 2: old[i].refresh13(i)
+    block:
+      let sent = old[0].fund(5000.u128)
+      doAssert sent.ok, sent.error
+      waitFor("the deposit included", proc(): bool = old[0].included(sent.hash))
+      doAssert old[0].failure(sent.hash) == "", old[0].failure(sent.hash)
+    for i in 0 .. 2: old[i].refresh13(i)
+    doAssert old[2].readMsig(a13).balance == 5000.u128
+    let st13 = old[0].readMsig(a13).state
+    let acct13 = LezMsigAccount(chain: Chain, program: rotProgram, createKey: hexToBytes(ck13), zone: zone, address: a13,
+                                accountId: Chain & ":" & hexOf(a13), epoch: st13.epoch, config: st13.config, private: true)
+    r13.alice.publishAuthored(aliceKs, accountDiscloseEvent(successorDisclosure(acct13, "treasury"), ids13[0]))
+    poll13()
+    let policy13 = "lez-msig@" & acct13.accountId
+    # member i's client: its driver checks a rotation's successor with the secret sealed to it, its
+    # prover deriving it
+    proc driverFor13(i: int): DriverFor =
+      result = proc(kind: string): Driver =
+        let d = driverForPolicy(kind, reduceAccounts(ss[i].roomEvents()), proc(k: string): Driver = newUnsupportedDriver(k))
+        if d of LezMsigDriver:
+          let ld = LezMsigDriver(d)
+          ld.successorCheck = proc(p: MsigProposal): string =
+            successorRefusal(ss[i].roomEvents(), kss[i], r13.topic, ld.account, p,
+                             proc(g, c: seq[byte]): seq[byte] = old[i].deriveWith(g, c))
+        d
+    echo "13. a private 2-of-3 on the program that can rotate: created, 5000 deposited, disclosed OK"
+
+    # ── Alice proposes removing Carol; Bob re-derives the successor and approves; Carol cannot
+    let drv13 = LezMsigDriver(driverFor13(0)(policy13))
+    inc seqNo
+    let rot = proposeRotation(r13.alice, aliceKs, driverFor13(0), policy13, drv13, st13,
+                              rotationChanges(@[config13.members[2].key]), uint64(epochTime() * 1000) + 3_600_000,
+                              int64(epochTime()), seqNo, bindCtx(),
+                              proc(g, c: seq[byte]): seq[byte] = old[0].deriveWith(g, c))
+    poll13()
+    doAssert groupSecretOf(r13.carol.roomEvents(), room3CarolKs, r13.topic, rot.createKey).isNone, "Carol holds no new secret"
+    let gms2 = groupSecretOf(r13.bob.roomEvents(), bobKs, r13.topic, rot.createKey).get
+    doAssert groupSecretOf(r13.alice.roomEvents(), aliceKs, r13.topic, rot.createKey).get == gms2
+    let carolSays = liveContribute(r13.carol, room3CarolKs, driverFor13(2), rot.intentId, "", "", bindCtx(), uint64(epochTime()))
+    doAssert carolSays.startsWith("refused"), "Carol cannot check the successor, and signs nothing: " & carolSays
+    doAssert liveContribute(r13.bob, bobKs, driverFor13(1), rot.intentId, "", "", bindCtx(), uint64(epochTime())) == "executable"
+    echo "    Alice proposed removing Carol: the new secret sealed to Alice and Bob only; Bob re-derived ",
+         rot.successor[0 ..< 8], "… and approved; Carol could not OK"
+
+    # ── Bob settles: the fee sweep, then ONE transaction retires the vault and moves it ──
+    let succCer = ceremonyOf(r13.alice.roomEvents(), r13.topic, rot.createKey).get
+    let rec = rotationRecords(r13.alice.roomEvents()).filterIt(it.createKey == rot.createKey)[0]
+    let succ = @[seam(0, rotProgram, gms2, hexToBytes(rot.createKey), succCer),
+                 seam(1, rotProgram, gms2, hexToBytes(rot.createKey), succCer)]
+    for i in 0 .. 1:
+      let (s, ks, i0) = (ss[i], kss[i], i)
+      old[i].successorFor = proc(ck: seq[byte]): MsigPrivate =
+        doAssert hexOf(ck) == rot.createKey
+        succ[i0]
+      old[i].onRetired = proc(n: int, note: seq[byte], feeN: int, feeNote: seq[byte], hash: string) =
+        s.publishRetired(ks, rec, n, note, feeN, feeNote, hash)
+    let oldFeeBefore = feeAccountStatus(old[1].feeNote, 0.u128).balance
+    block:
+      old[1].refresh13(1)
+      let st = LezMsigSettlement(settlementFor(drv13, old[1], Account(chain: Chain, form: afPublic, id: "")))
+      var contribs: seq[SettleContribution]
+      for e in r13.alice.roomEvents():
+        let p = e.key.split('/')
+        if p.len >= 4 and p[0] == "intent" and p[1] == rot.intentId and p[2] == "sig":
+          contribs.add (contributor: p[3], bytes: hexToBytes(e.value))
+      let d1 = LezMsigDriver(driverFor13(1)(policy13))
+      let asm0 = st.assemble(d1, effectFromJson(effectJsonOf(r13.alice.roomEvents(), rot.intentId)), contribs)
+      doAssert asm0.ok, asm0.error & ": " & asm0.detail
+      let txRef = st.submit(asm0.tx, bobKs)
+      var f: Finality
+      let until = epochTime() + 900
+      while true:
+        f = st.watch(txRef)
+        if f.status != fsPending or epochTime() > until: break
+        sleep(2000)
+      doAssert f.status == fsFinal, $f
+      r13.bob.publish(finalEvent(rot.intentId))   # as the settler's module does
+    poll13()
+    # from here the old multisig's notes go to the members who stay (msigMembersNow in the module)
+    for i in 0 .. 1:
+      let (s, ks, c) = (ss[i], kss[i], old[i])
+      old[i].onNote = proc(n: int, note: seq[byte], hash: string) =
+        s.publishNote(ks, cer13, n, note, hash, rec.members, cursor = c.inboundCursor)
+    for i in 0 .. 1:
+      old[i].refresh13(i)
+      succ[i].refresh13(i)
+    let retired = old[0].readMsig(a13)
+    doAssert retired.retired and retired.successor == hexToBytes(rot.successor) and retired.balance == 0.u128,
+      "Alice reads the old vault retired, naming its successor, empty"
+    for i in 0 .. 1:
+      let rd = succ[i].readMsig(@[])
+      doAssert rd.found and rd.balance == 5000.u128 and rd.state.config.members.len == 2 and
+               rd.state.config.memberOf(config13.members[2].key).isNone and rd.state.epoch == st13.epoch + 1 and
+               rd.state.createKey == hexToBytes(rot.createKey),
+        "member " & $i & " reads the successor: the whole 5000, without Carol, at the next epoch"
+    doAssert succ[0].deriveWith(gms2, hexToBytes(rot.createKey)) == hexToBytes(rot.successor)
+    let feeNow = feeAccountStatus(succ[1].feeNote, 0.u128).balance
+    doAssert succ[1].feeNote.len > 0 and feeNow > 0.u128 and feeNow < oldFeeBefore,
+      "the fee account moved to the successor's, which paid the sweep and the rotation: " & $feeNow
+    doAssert feeAccountStatus(old[0].feeNote, 0.u128).balance == 0.u128, "nothing left in the old fee account"
+    echo "    the fee account swept, then ONE transaction: the vault retired, the successor created without Carol, 5000 moved OK"
+
+    # ── Carol cannot open the successor, and loses the room ──
+    doAssert latestNote(r13.carol.roomEvents(), room3CarolKs, r13.topic, rot.createKey).found == false, "Carol reads no successor note"
+    doAssert old[2].deriveWith(gms13, hexToBytes(rot.createKey)) != hexToBytes(rot.successor),
+      "from the old secret, the successor's create key derives another account"
+    let carolOld = latestNote(r13.carol.roomEvents(), room3CarolKs, r13.topic, ck13)
+    doAssert carolOld.n < latestNote(r13.alice.roomEvents(), aliceKs, r13.topic, ck13).n, "Carol never received the retired note"
+    let holders13 = r13.alice.members().mapIt(hexOf(it.toBytes()))
+    let due = msigRemovalsDue(r13.alice.roomEvents(), r13.topic, holders13, ids13[0])
+    doAssert due == @[(ids13[2], rot.intentId)], "Alice's client re-keys Carol out: " & $due
+    r13.alice.expelAs(aliceKs, room3CarolKs.encIdentity())
+    poll13()
+    doAssert ids13[2] notin r13.alice.members().mapIt(hexOf(it.toBytes())), "Carol is out of the room"
+    let succAcct = successorAccount(rec, acct13, succ[0].readMsig(@[]).state)
+    r13.alice.publishAuthored(aliceKs, accountDiscloseEvent(successorDisclosure(succAcct, "treasury"), ids13[0]))
+    poll13()
+    doAssert not r13.carol.roomEvents().anyIt(it.key.contains(hexOf(succAcct.address))),
+      "Carol cannot read the successor's disclosure, made after she left"
+    echo "    Carol holds nothing that opens the successor, and the room re-keyed her out OK"
+
+    # ── the remaining two pay from the successor ──
+    let policySucc = "lez-msig@" & succAcct.accountId
+    let dSucc = LezMsigDriver(driverFor13(0)(policySucc))
+    doAssert dSucc.account.lineage == @[hexToBytes(ck13)], "the successor carries the old create key"
+    inc seqNo
+    let pSucc = newMsigProposal(r13.bob.roomEvents(), bobKs, dSucc, succ[1].readMsig(@[]).state,
+                                MsigAction(kind: akTransfer, to: recipient, amount: 1200.u128), uint64(epochTime() * 1000) + 3_600_000)
+    let (paySucc, _) = liveMsigPropose(r13.bob, bobKs, driverFor13(1), policySucc, dSucc, pSucc, int64(epochTime()), seqNo, bindCtx())
+    poll13()
+    doAssert liveContribute(r13.alice, aliceKs, driverFor13(0), paySucc, "", "", bindCtx(), uint64(epochTime())) == "executable"
+    let payeeBefore = rpc.getAccount(recipient).balance
+    block:
+      succ[0].refresh13(0)
+      let st = LezMsigSettlement(settlementFor(dSucc, succ[0], Account(chain: Chain, form: afPublic, id: "")))
+      var contribs: seq[SettleContribution]
+      for e in r13.alice.roomEvents():
+        let p = e.key.split('/')
+        if p.len >= 4 and p[0] == "intent" and p[1] == paySucc and p[2] == "sig":
+          contribs.add (contributor: p[3], bytes: hexToBytes(e.value))
+      let asm1 = st.assemble(dSucc, effectFromJson(effectJsonOf(r13.alice.roomEvents(), paySucc)), contribs)
+      doAssert asm1.ok, asm1.error & ": " & asm1.detail
+      let txRef = st.submit(asm1.tx, aliceKs)
+      var f: Finality
+      let until = epochTime() + 600
+      while true:
+        f = st.watch(txRef)
+        if f.status != fsPending or epochTime() > until: break
+        sleep(2000)
+      doAssert f.status == fsFinal, $f
+    waitFor("the payee credited from the successor", proc(): bool = rpc.getAccount(recipient).balance == payeeBefore + 1200.u128, 60)
+    for i in 0 .. 1: succ[i].refresh13(i)
+    doAssert succ[1].readMsig(@[]).balance == 3800.u128, "Bob reads 3800 at the successor"
+    echo "    the remaining two paid 1200 from the successor OK"
+
+    # ── a late deposit to the retired address, swept forward ──
+    let payer = old[0].payer()
+    var m = LezMessage4(root: LezActor(account: payer, program: NativeTokenProgram),
+                        message: nativeTransfer04(a13, 700.u128),
+                        actors: @[LezActor(account: payer, program: NativeTokenProgram)],
+                        nonces: @[(account: payer, nonce: rpc.getAccount04(payer).nonce)],
+                        fee: some LezFee(payer: payer, gasLimit: 200_000, tip: 0,
+                                         maxFee: (202_000'u64 * rpc.feeCeiling() * 2).stuint(128)))
+    let h = messageHash(m)
+    let ws = @[LezWitness(signature: kss[0].lezMemberSign(PayerLabel, h), xonly: kss[0].lezMemberKey(PayerLabel))]
+    let late = rpc.sendTransaction(leeTxPublic(m, ws))
+    waitFor("the late deposit to the retired address", proc(): bool = rpc.getTransaction(late).known)
+    let steward = sweepSteward(rec)
+    let si = (if steward == ids13[0]: 0 else: 1)
+    old[si].refresh13(si)
+    succ[si].refresh13(si)
+    block:
+      let sent = old[si].sweepTo(succ[si])
+      doAssert sent.ok, sent.error
+      waitFor("the sweep included", proc(): bool = old[si].included(sent.hash))
+      doAssert old[si].failure(sent.hash) == "", old[si].failure(sent.hash)
+    for i in 0 .. 1:
+      old[i].refresh13(i)
+      succ[i].refresh13(i)
+    doAssert succ[1 - si].readMsig(@[]).balance == 3800.u128 + 700.u128, "the deposit reached the successor"
+    doAssert old[1 - si].readMsig(a13).retired and old[1 - si].readMsig(a13).balance == 0.u128, "the old vault stays retired, empty"
+    block:
+      let sent = old[si].sweepTo(succ[si])
+      doAssert sent.ok, sent.error
+      waitFor("the second sweep", proc(): bool = old[si].included(sent.hash))
+      doAssert "nothing-to-sweep" in old[si].failure(sent.hash), "nothing more to sweep: " & old[si].failure(sent.hash)
+    echo "    an outsider's 700 to the retired address, swept forward by ", (if si == 0: "Alice" else: "Bob"),
+         "'s client; nothing more to sweep after OK"
+    echo "13. removing a member rotated the private multisig: vault and fee account to a successor Carol cannot open OK"
 
 echo "lez_msig_private_e2e: all passed"
