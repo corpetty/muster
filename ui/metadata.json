@@ -1,7 +1,7 @@
 {
   "name": "muster_ui",
   "display_name": "Muster",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "ui_qml",
   "interface": "universal",
   "category": "general",
@@ -13,7 +13,7 @@
   "dependencies": [
     {
       "name": "muster_module",
-      "version": "~0.5.0"
+      "version": "~0.6.0"
     },
     {
       "name": "delivery_module",
