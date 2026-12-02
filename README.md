@@ -46,7 +46,7 @@ The demo and the specified client are different codebases. The demo violates mos
 
 **From source.** Needs [Nix](https://nixos.org/download) with flakes. There are three ways in; all build through `cache.nix.logos.co` (the Makefile passes it for you).
 
-**Standalone app — the easy path.** `logos-standalone-app` hosts the muster UI and `muster_module` directly; no basecamp, no package manager.
+**Standalone app — the easy path.** Basecamp 0.4.0's standalone mode hosts the muster UI, its backend and `muster_module`, with every dependency installed at build time; no catalogue, no package manager.
 
 ```bash
 make build   # the slow first build — pre-builds the runner (minutes); do this once. Set BUILD_MEM=10G to cap its memory on a machine short of it

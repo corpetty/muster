@@ -28,10 +28,11 @@ trap 'rm -rf "$OUT"' EXIT
 "$QMLLINT_BIN" -I "$LOGOS_QML_LIB" -I "${QML_IMPORT_PATH%%:*}" --json "$OUT/lint.json" ui/src/qml/*.qml >/dev/null 2>&1
 
 # 1b. The same QML against the design system Basecamp ships (infra/basecamp/release-*.env):
-#     Basecamp resolves every plugin's Logos.* imports to its own compiled copy, an older
-#     release than the runner's, so a property only the newer one has fails the whole view
-#     there and nowhere else (2026-10-12: Launch did nothing). Fetched once into a cache.
-. infra/basecamp/release-0.3.2.env
+#     Basecamp resolves every plugin's Logos.* imports to its own compiled copy, so a
+#     property only another release has fails the whole view there and nowhere else
+#     (2026-10-12: Launch did nothing). Since the runner became Basecamp 0.4.0 (exo-c67) the
+#     two are the same rev; the pass stays for when they part again. Fetched once into a cache.
+. infra/basecamp/release-0.4.0.env
 DS_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/muster/logos-design-system-$BASECAMP_DESIGN_SYSTEM_REV"
 if [ ! -f "$DS_CACHE/src/qml/Logos/Controls/qmldir" ]; then
   rm -rf "$DS_CACHE"; mkdir -p "$(dirname "$DS_CACHE")"

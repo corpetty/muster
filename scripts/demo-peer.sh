@@ -70,6 +70,8 @@ export MUSTER_KEY_PASSPHRASE="muster-demo"      # stable dev passphrase for the 
 export MUSTER_KEYSTORE_BACKEND=off
 export MUSTER_EVM_CHAINS=url
 export MUSTER_RPC="${MUSTER_RPC:-http://127.0.0.1:8545}"
+# the runner is Basecamp (exo-c67): read chains at MUSTER_RPC, not the device's chain settings
+export MUSTER_EVM_CHAINS="${MUSTER_EVM_CHAINS:-url}"
 export APPIMAGE_EXTRACT_AND_RUN=1
 # Scale the whole UI up so text is legible in a screen recording. muster sizes text in
 # font.pixelSize (from the Logos theme), which QT_SCALE_FACTOR scales (unlike QT_FONT_DPI,

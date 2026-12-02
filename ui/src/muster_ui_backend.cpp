@@ -11,6 +11,8 @@
 #include <QSet>
 #include <memory>
 #include <QDateTime>
+#include <QCoreApplication>
+#include <QPointer>
 
 // Generated umbrella: LogosModules (behind modules()) built from
 // metadata.json#dependencies — the typed muster_module client the UI calls
@@ -764,6 +766,143 @@ void MusterUiBackend::identityPlatformUnlock()
     loadIdentityPlatform();
 }
 
+// ── Package Manager through intents_module (exo-c67) ────────────────────────────
+// Since Basecamp 0.4, Package Manager answers packages.install and packages.show only
+// through intents_module, and a view's logos.request reaches only providers that answer
+// in their views (logos-basecamp docs/app-to-app-intents.md §9), so this backend asks.
+// request answers at once with {ok, handle, receipt}; the outcome comes later, read with
+// result once intents_module says the handle settled (and once straight away, in case it
+// already had). A request opens for the person only within about two seconds of a click
+// in this app, so the view calls raisePackageIntent from the click itself.
+
+namespace {
+const QString kIntentsModule = QStringLiteral("intents_module");
+constexpr int kIntentCallMs = 10 * 1000;   // each call answers at once; a person's choice comes later
+
+// The six codes a requester may see (Basecamp's intents doc §5); anything else is "failed".
+QString intentError(const QString &e)
+{
+    static const QSet<QString> known = {
+        QStringLiteral("not_declared"), QStringLiteral("unavailable"), QStringLiteral("bad_request"),
+        QStringLiteral("cancelled"), QStringLiteral("timeout"), QStringLiteral("failed")};
+    return known.contains(e) ? e : QStringLiteral("failed");
+}
+
+QJsonObject intentOutcome(bool ok, const QJsonObject &data, const QString &error)
+{
+    return QJsonObject{{QStringLiteral("ok"), ok}, {QStringLiteral("data"), data},
+                       {QStringLiteral("error"), ok ? QString() : intentError(error)}};
+}
+}  // namespace
+
+void MusterUiBackend::bindIntents()
+{
+    auto intents = modules().bind_intents(kIntentsModule);
+    // Answers can arrive off this thread, and no module may be called from inside one:
+    // each is handled from the event loop.
+    QPointer<MusterUiBackend> self(this);
+    auto later = [self](std::function<void(MusterUiBackend *)> handle) {
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, handle] {
+            if (self) handle(self.data());
+        }, Qt::QueuedConnection);
+    };
+    m_intentRequest = [intents, later](const QString &intent, const QString &params,
+                                       std::function<void(const QString &)> done) mutable {
+        intents.requestAsync(intent, params, [later, done](const QString &reply) {
+            later([done, reply](MusterUiBackend *) { done(reply); });
+        }, Timeout(kIntentCallMs));
+    };
+    m_intentResult = [intents, later](const QString &handle, const QString &receipt,
+                                      std::function<void(const QString &)> done) mutable {
+        intents.resultAsync(handle, receipt, [later, done](const QString &reply) {
+            later([done, reply](MusterUiBackend *) { done(reply); });
+        }, Timeout(kIntentCallMs));
+    };
+    intents.onSettled([later](const QString &handle) {
+        later([handle](MusterUiBackend *b) { b->readPackageIntent(handle); });
+    });
+    intents.onSubscriptionStatus([later](logos::SubStatus status, std::uint64_t generation) {
+        // Armed again after the first time: intents_module started over, and the handles
+        // it had answer unknown_handle. Every open ask ends as failed.
+        if (status != logos::SubStatus::Armed || generation <= 1) return;
+        later([](MusterUiBackend *b) {
+            const auto asks = b->m_packageAsks;
+            b->m_packageAsks.clear();
+            for (const auto &a : asks)
+                b->notePackageIntent(a.key, {{QStringLiteral("state"), QStringLiteral("settled")},
+                                             {QStringLiteral("result"), intentOutcome(false, {}, QStringLiteral("failed"))}});
+        });
+    });
+}
+
+void MusterUiBackend::notePackageIntent(const QString &key, const QJsonObject &fields)
+{
+    QJsonObject e = m_packageIntents.value(key).toObject();
+    for (auto it = fields.begin(); it != fields.end(); ++it) e.insert(it.key(), it.value());
+    m_packageIntents.insert(key, e);
+    if (fields.value(QStringLiteral("state")).toString() == QLatin1String("settled"))
+        qInfo().noquote() << "[muster_ui] INTENT-SETTLED" << key
+                          << QJsonDocument(e.value(QStringLiteral("result")).toObject()).toJson(QJsonDocument::Compact);
+    setPackageIntentsJson(QString::fromUtf8(QJsonDocument(m_packageIntents).toJson(QJsonDocument::Compact)));
+}
+
+void MusterUiBackend::raisePackageIntent(const QString &intent, const QString &name)
+{
+    if ((intent != QLatin1String("packages.install") && intent != QLatin1String("packages.show"))
+        || name.isEmpty())
+        return;
+    const QString key = intent + QLatin1Char(' ') + name;
+    const int seq = ++m_packageSeq;
+    notePackageIntent(key, {{QStringLiteral("intent"), intent}, {QStringLiteral("name"), name},
+                            {QStringLiteral("seq"), seq}, {QStringLiteral("state"), QStringLiteral("asking")},
+                            {QStringLiteral("result"), QJsonObject()}});
+    auto settle = [this, key, seq](const QJsonObject &result) {
+        if (m_packageIntents.value(key).toObject().value(QStringLiteral("seq")).toInt() != seq) return;
+        notePackageIntent(key, {{QStringLiteral("state"), QStringLiteral("settled")},
+                                {QStringLiteral("result"), result}});
+    };
+    if (!m_intentRequest) { settle(intentOutcome(false, {}, QStringLiteral("unavailable"))); return; }
+    const QString params = QString::fromUtf8(
+        QJsonDocument(QJsonObject{{QStringLiteral("name"), name}}).toJson(QJsonDocument::Compact));
+    m_intentRequest(intent, params, [this, key, seq, settle](const QString &reply) {
+        qInfo().noquote() << "[muster_ui] INTENT" << key << reply;
+        const QJsonObject r = QJsonDocument::fromJson(reply.toUtf8()).object();
+        if (r.isEmpty()) { settle(intentOutcome(false, {}, QStringLiteral("unavailable"))); return; }
+        if (!r.value(QStringLiteral("ok")).toBool()) {
+            settle(intentOutcome(false, {}, r.value(QStringLiteral("error")).toString()));
+            return;
+        }
+        const QString handle = r.value(QStringLiteral("handle")).toString();
+        m_packageAsks.insert(handle, {key, r.value(QStringLiteral("receipt")).toString()});
+        readPackageIntent(handle);   // it may have settled already
+    });
+}
+
+void MusterUiBackend::readPackageIntent(const QString &handle)
+{
+    if (!m_packageAsks.contains(handle) || !m_intentResult) return;
+    const PackageAsk ask = m_packageAsks.value(handle);
+    const int seq = m_packageIntents.value(ask.key).toObject().value(QStringLiteral("seq")).toInt();
+    m_intentResult(handle, ask.receipt, [this, handle, ask, seq](const QString &reply) {
+        const QJsonObject r = QJsonDocument::fromJson(reply.toUtf8()).object();
+        if (r.value(QStringLiteral("ok")).toBool()
+            && r.value(QStringLiteral("state")).toString() == QLatin1String("pending"))
+            return;   // the person has not answered yet; settled(handle) comes when they do
+        m_packageAsks.remove(handle);
+        if (m_packageIntents.value(ask.key).toObject().value(QStringLiteral("seq")).toInt() != seq) return;
+        QJsonObject result;
+        if (!r.value(QStringLiteral("ok")).toBool()) {
+            result = intentOutcome(false, {}, r.value(QStringLiteral("error")).toString());   // unknown_handle → failed
+        } else {
+            const QJsonObject o = r.value(QStringLiteral("result")).toObject();
+            result = intentOutcome(o.value(QStringLiteral("ok")).toBool(), o.value(QStringLiteral("data")).toObject(),
+                                   o.value(QStringLiteral("error")).toString());
+        }
+        notePackageIntent(ask.key, {{QStringLiteral("state"), QStringLiteral("settled")},
+                                    {QStringLiteral("result"), result}});
+    });
+}
+
 void MusterUiBackend::loadSecurityLevels()
 {
     // security_levels → the room's active null-ladder level on the three axes (exo-1ec.5),
@@ -1313,10 +1452,11 @@ void MusterUiBackend::retryStartup(int attemptsLeft)
 
 void MusterUiBackend::onContextReady()
 {
-    // Fires once ui-host hands the plugin its wired modules(); read liveness, the
+    // Fires once the host hands the backend its wired modules(); read liveness, the
     // account context, and the settings so the view opens on real values. NOT the
     // wallet balances: those read the RPC, and nothing has introduced an RPC yet
     // (exo-428) — the Account tab and the LEZ send panel load them when opened.
+    bindIntents();   // Package Manager's intents, through intents_module (exo-c67)
     checkHealth();
     loadAccount();
     loadSettings();

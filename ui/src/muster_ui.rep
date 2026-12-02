@@ -543,6 +543,16 @@ class MusterUi
     SLOT(void identityPlatformRequest())
     SLOT(void identityPlatformUnlock())
     PROP(QString identityAskJson="{}" READONLY)
+    // Package Manager, asked through intents_module (exo-c67). Since Basecamp 0.4 it
+    // answers packages.install and packages.show only there, and a view's logos.request
+    // reaches only the providers that answer in their views, so the backend asks: on the
+    // person's click, since a request opens only within about 2 s of one. intent is
+    // "packages.install" or "packages.show", name the package. packageIntentsJson is
+    // {"<intent> <name>": {intent, name, seq, state: "asking" | "settled",
+    // result: {ok, data, error}}}; seq grows with each ask, so the view tells a new
+    // answer from the last one.
+    SLOT(void raisePackageIntent(const QString &intent, const QString &name))
+    PROP(QString packageIntentsJson="{}" READONLY)
     // The Wallet page (wallet_summary, exo-f37): the wallets this instance has been given,
     // never a default — {wallets:[{id, name, account, via, dev?, network?, wallet?, state?,
     // balances:[{chain, asset, grade, display?, unlocked?, pending?, error?}]}],

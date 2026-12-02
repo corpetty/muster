@@ -249,6 +249,20 @@ proc identityPlatformUnlockDo(o: MusterUi) =
     o.setIdentityAskJson(r)
     o.loadIdentityPlatformDo())
 
+# Package Manager's packages.install / packages.show (exo-c67). In Basecamp the C++ backend
+# asks intents_module for them; this app hosts logos-core itself, with neither
+# intents_module nor Package Manager, so an ask answers unavailable at once, as the view's
+# own path did with no broker. Same shape as the C++ backend's packageIntentsJson.
+var packageSeq = 0
+var packageIntents = newJObject()
+
+proc raisePackageIntentDo(o: MusterUi, intent, name: string) =
+  if intent notin ["packages.install", "packages.show"] or name.len == 0: return
+  inc packageSeq
+  packageIntents[intent & " " & name] = %*{"intent": intent, "name": name, "seq": packageSeq,
+    "state": "settled", "result": {"ok": false, "data": newJObject(), "error": "unavailable"}}
+  o.setPackageIntentsJson($packageIntents)
+
 proc loadSecurityLevelsDo(o: MusterUi, d: Done = nil) =
   ask mm.security_levelsAsync(proc (r: string) = o.setSecurityLevelsJson(r); fin(d, r))
 
@@ -1397,3 +1411,4 @@ proc loadKeystoreRequestsImpl(o: MusterUi) = o.loadKeystoreRequestsDo()
 proc loadIdentityPlatformImpl(o: MusterUi) = o.loadIdentityPlatformDo()
 proc identityPlatformRequestImpl(o: MusterUi) = o.identityPlatformRequestDo()
 proc identityPlatformUnlockImpl(o: MusterUi) = o.identityPlatformUnlockDo()
+proc raisePackageIntentImpl(o: MusterUi, intent: string, name: string) = o.raisePackageIntentDo(intent, name)

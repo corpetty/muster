@@ -4,16 +4,19 @@
 # module this host does not have. It then asks the module for that intent's readiness,
 # which is what the card's "What this needs" box renders.
 #
-# The standalone runner bundles neither modules_state nor Package Manager, so this checks
-# the runner's half:
-#   - the module item reads unknown, with moduleState "unknown": with no registry the
-#     host cannot say whether it is installed, and muster does not call a module it does
-#     not declare (a call to one that isn't running blocks for lp's whole deadline);
+# What the host can say depends on whether it runs Basecamp's module registry:
+#   - the C++ runner is Basecamp 0.4.0's standalone mode (exo-c67), which runs
+#     modules_state: the item reads missing, with moduleState "not-installed";
+#   - a host without the registry (the Nim app, exo-607) cannot say whether it is
+#     installed: the item reads unknown, with moduleState "unknown", and muster does not
+#     call a module it does not declare (a call to one that isn't running blocks for lp's
+#     whole deadline);
+# and on either:
 #   - it names the package to install;
 #   - the module thread is never blocked: no gap of 8 s or more between its log lines
 #     before readiness answers (the 20 s stall this used to cost).
-# Basecamp's half (the registry's three states, packages.install opening Package Manager)
-# needs Basecamp itself; see docs/design/monero-in-rooms.md §6, M1d.
+# packages.install opening Package Manager needs Basecamp's catalogue and a click; see
+# docs/design/monero-in-rooms.md §6, M1d.
 # Keys off the module's MUSTER_LP_DEBUG stderr lines, as card-self-test.sh does.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -47,8 +50,15 @@ for it in j.get("items", []):
 echo "${ITEM:-<none>}"
 [ -n "$ITEM" ] || { echo "FAIL: no module item in readiness"; ok=0; }
 printf '%s' "$ITEM" | grep -q '"name": "'"$MISSING"'"' || { echo "FAIL: the module item does not name $MISSING"; ok=0; }
-printf '%s' "$ITEM" | grep -q '"status": "unknown"' || { echo "FAIL: $MISSING does not read unknown"; ok=0; }
-printf '%s' "$ITEM" | grep -q '"moduleState": "unknown"' || { echo "FAIL: moduleState is not unknown (no registry in the runner)"; ok=0; }
+if printf '%s' "$ITEM" | grep -q '"moduleState": "not-installed"'; then
+  echo "  the host's registry says $MISSING is not installed"
+  printf '%s' "$ITEM" | grep -q '"status": "missing"' || { echo "FAIL: $MISSING, not installed, does not read missing"; ok=0; }
+elif printf '%s' "$ITEM" | grep -q '"moduleState": "unknown"'; then
+  echo "  no registry on this host: $MISSING's state is unknown"
+  printf '%s' "$ITEM" | grep -q '"status": "unknown"' || { echo "FAIL: $MISSING does not read unknown"; ok=0; }
+else
+  echo "FAIL: moduleState is neither not-installed (a registry) nor unknown (none)"; ok=0
+fi
 printf '%s' "$ITEM" | grep -q '"install": "'"$MISSING"'"' || { echo "FAIL: the item does not name the package to install"; ok=0; }
 printf '%s' "$ITEM" | grep -q "Package Manager" || { echo "FAIL: the remedy does not name Package Manager"; ok=0; }
 echo "── the module thread ──"
@@ -64,5 +74,5 @@ echo "longest silence before readiness answered: ${GAP:-?} s"
 awk -v g="${GAP:-99}" 'BEGIN { exit !(g < 8) }' || { echo "FAIL: the module thread was blocked (${GAP:-?} s)"; ok=0; }
 echo "── QML load ──"
 if grep -aiE 'qrc:/.*(error|TypeError|ReferenceError)|QQmlApplicationEngine failed|is not a type' "$D/A.log"; then echo "QML ERRORS ABOVE"; ok=0; else echo "no QML errors"; fi
-[ "$ok" = 1 ] && echo "SUCCESS: a module this host lacks reads unknown, names the package to install, and never blocks the module thread." || echo "FAILED — see $D/A.log"
+[ "$ok" = 1 ] && echo "SUCCESS: a module this host lacks reads as the host can tell it, names the package to install, and never blocks the module thread." || echo "FAILED — see $D/A.log"
 [ "$ok" = 1 ]

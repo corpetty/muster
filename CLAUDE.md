@@ -102,7 +102,7 @@ ADRs are **not** in `docs/adr/`; they are a section of `docs/02-implementation-p
 
 ```
 make build                                      # build the standalone runner into .run/runner (the slow first build; uncapped unless BUILD_MEM is set, `make help` says which)
-make run                                        # launch the real UI standalone (logos-standalone-app), seeded as anvil Safe owner 0
+make run                                        # launch the real UI in Basecamp 0.4.0's standalone mode (the runner make build made), seeded as anvil Safe owner 0
 make run-fleet PEER=alice                       # a peer on the live Logos fleet; PEER=bob in a second terminal (auto-seeded owners 0/1)
 make clean-peer PEER=alice                      # wipe one peer's identity + wallet (seeding applies only on a fresh identity)
 scripts/try-infra.sh up                         # every local chain the hands-on tour uses, own ports: anvil :8555 (the real Safe + the MTD token), bitcoind regtest :18453 (payers + 2-of-3 multisigs funded, a block every 10 s); addresses in .run/try/env; also status | env | down | btc … | eth …
