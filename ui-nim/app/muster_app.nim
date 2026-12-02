@@ -38,7 +38,10 @@ const uiDependencies = block:
   ## What logos-standalone-app loads for muster_ui, from the same metadata.json the
   ## C++ build ships: each with its own dependencies, after capability_module.
   var deps: seq[string]
-  for d in parseJson(staticRead(musterMetadata))["dependencies"]: deps.add d.getStr()
+  # a name, or {name, version} (each carries muster_module's range since exo-7a3)
+  for d in parseJson(staticRead(musterMetadata))["dependencies"]:
+    deps.add(if d.kind == JObject: d["name"].getStr() else: d.getStr())
+  doAssert deps.len > 0 and "" notin deps, "ui/metadata.json: a dependency with no name"
   deps
 
 var

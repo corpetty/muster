@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Muster in Basecamp 0.3.2 the way a person installs it, but from THIS checkout (exo-720.1,
+# Muster in Basecamp 0.4.0 the way a person installs it, but from THIS checkout (exo-720.1,
 # docs/runbooks/ui-redesign-review.md Part B). Basecamp installs Muster from a catalogue
 # served on this machine and resolves every dependency from the official Logos catalogue,
 # in a profile of its own, so nothing of yours is read or changed:
 #
 #   scripts/basecamp-local-catalogue.sh [NAME] [--fresh] [--no-build] [--port N] [--xvfb :N]
 #
-#   1. Basecamp 0.3.2's AppImage (infra/basecamp/release-0.3.2.env), downloaded once, checked
+#   1. Basecamp 0.4.0's AppImage (infra/basecamp/release-0.4.0.env), downloaded once, checked
 #      and extracted (no FUSE needed);
 #   2. the catalogue: scripts/catalog-release.sh --local, built from the COMMITTED tree (it
 #      refuses uncommitted module/ or ui/ changes), capped at BUILD_MEM if set, as `make build` is;
@@ -42,7 +42,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-. infra/basecamp/release-0.3.2.env
+. infra/basecamp/release-0.4.0.env
 BASE=$ROOT/.run/basecamp
 CAT=$BASE/local-catalogue
 TLS=$BASE/tls

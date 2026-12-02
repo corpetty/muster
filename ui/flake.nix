@@ -162,7 +162,28 @@
         flakeInputs = uiInputs;
       };
 
-      base = uiWith ./metadata.json;
+      # Every dependency of muster_ui carries a version range, and the one muster_module asks
+      # for the same package; muster_module itself is "~<its version>". Basecamp resolves each
+      # dependency of the app it installs, and a bare name resolves to the newest release: a
+      # second copy beside the one muster_module accepts, of which Basecamp loads the newest
+      # (exo-7a3: lez_core 0.5.1 and 0.8.0, tx_sender 0.1.0 and 0.2.0 in one install plan).
+      moduleCfg = builtins.fromJSON (builtins.readFile "${inputs.muster_module}/metadata.json");
+      moduleRanges = builtins.listToAttrs (map (d: { inherit (d) name; value = d.version; })
+        (moduleCfg.dependencies ++ (moduleCfg.optional_dependencies or [ ])));
+      rangeErrors = cfg: builtins.filter (e: e != null) (map (d:
+        if builtins.isString d then "${d} names no version range"
+        else if d.name == "muster_module" then
+          (if d.version == "~${moduleCfg.version}" then null
+           else "muster_module is ${d.version}; it must be ~${moduleCfg.version}")
+        else if moduleRanges ? ${d.name} && moduleRanges.${d.name} != d.version then
+          "${d.name} is ${d.version}; muster_module asks ${moduleRanges.${d.name}}"
+        else null) cfg.dependencies);
+      checked = file:
+        let errs = rangeErrors (builtins.fromJSON (builtins.readFile file));
+        in if errs == [ ] then uiWith file
+           else throw "ui/${baseNameOf file}: ${builtins.concatStringsSep "; " errs}";
+
+      base = checked ./metadata.json;
       # The runner's muster_ui: the same, with both provers among its dependencies, because
       # the builder puts only `dependencies` in the runner's module set (exo-e77). It is a file
       # beside metadata.json, because the runner reads the icon relative to it; evaluation
@@ -170,8 +191,9 @@
       runnerUi =
         let cfg = builtins.fromJSON (builtins.readFile ./metadata.json);
             runnerCfg = builtins.fromJSON (builtins.readFile ./metadata.runner.json);
-        in if runnerCfg == cfg // { dependencies = cfg.dependencies ++ [ "lez_msig_module" "lez_msig_v04_module" ]; }
-           then uiWith ./metadata.runner.json
+            prover = name: { inherit name; version = moduleRanges.${name}; };
+        in if runnerCfg == cfg // { dependencies = cfg.dependencies ++ [ (prover "lez_msig_module") (prover "lez_msig_v04_module") ]; }
+           then checked ./metadata.runner.json
            else throw "ui/metadata.runner.json must be ui/metadata.json with lez_msig_module and lez_msig_v04_module appended to dependencies";
 
       nixpkgs = logos-module-builder.inputs.nixpkgs;
