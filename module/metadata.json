@@ -41,7 +41,7 @@
     },
     {
       "name": "storage_module",
-      "version": "~3.0.2"
+      "version": ">=3.0.2 <4.0.0"
     },
     {
       "name": "chat_module",

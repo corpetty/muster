@@ -7,61 +7,61 @@
     "mode": "Core",
     "preset": "logos.dev",
     "entryNodes": [
-      "/dns4/delivery-01.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8YokiNun9BkeA1ZRmhLbtNUvcwRr64F69tYj9fkGyuEP",
-      "/dns4/delivery-01.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmTUbnxLGT9JvV6mu9oPyDjqHK4Phs1VDJNUgESgNSkuby",
-      "/dns4/delivery-01.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm4S1JYkuzDKLKQvwgAhZKs9otxXqt8SCGtB4hoJP1S397",
-      "/dns4/delivery-02.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAkvwhGHKNry6LACrB8TmEFoCJKEX29XR5dDUzk3UT3UNSE",
-      "/dns4/delivery-02.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmMK7PYygBtKUQ8EHp7EfaD3bCEsJrkFooK8RQ2PVpJprH",
-      "/dns4/delivery-02.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8Y9kgBNtjxvCnf1X6gnZJW5EGE4UwwCL3CCm55TwqBiH"
+      "/dns4/delivery-01.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmGrh92YTu2UpCHeY8tWAfUhwCkzt48zcX2jjrimQrbEbq",
+      "/dns4/delivery-01.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmQabBHENv6kgCHAT8Cic517WQqE6RRtrmKVRCDVfazVNj",
+      "/dns4/delivery-01.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAkwEoBh8ALMQDQbK2augCbpc4Ex8mt4e2JWpP9xnSPetoi",
+      "/dns4/delivery-02.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm4e3iRT5XumvXDGy2Xa2XybTJsLtqkTiEQacjs2zq661K",
+      "/dns4/delivery-02.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmHCgyhHbfhoSdWcsU1ka7Dpx9ZEXfi2qDqSGL2RwnNv4t",
+      "/dns4/delivery-02.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm9FDUrL2iGDsEFYntjLAFrZEoENgEYjHvPvM14acFCZ3Z"
     ]
   },
   "nodes": [
     {
       "node": "delivery-01.ac-cn-hongkong-c.logos.dev",
       "cluster": "3",
-      "multiaddr": "/dns4/delivery-01.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8YokiNun9BkeA1ZRmhLbtNUvcwRr64F69tYj9fkGyuEP",
-      "enr": "enr:-QEEuECDrS35uFELHiofpp7VdK68oauwx0LaUfs3oi4kGMjfnQgpKKMudZMrP4XInHwVP6AKJseK7_Vp-A721dVhilOHD4JpZIJ2NIJpcIQv8oK9im11bHRpYWRkcnO4TgAIBC_ygr0Gdl8ACwQv8oK9kQJ2X80DADU2MGRlbGl2ZXJ5LTAxLmFjLWNuLWhvbmdrb25nLWMubG9nb3MuZGV2LnN0YXR1cy5pbQZ2X4Jyc5MAAwgAAAABAAIAAwAEAAUABgAHiXNlY3AyNTZrMaECwvvJTpnj8jjsMAw3zNOUnGXUMXQZV4G0VePy5Azm-miDdGNwgnZfg3VkcIIjKIV3YWt1Mi8",
-      "peer_id": "16Uiu2HAm8YokiNun9BkeA1ZRmhLbtNUvcwRr64F69tYj9fkGyuEP",
+      "multiaddr": "/dns4/delivery-01.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmGrh92YTu2UpCHeY8tWAfUhwCkzt48zcX2jjrimQrbEbq",
+      "enr": "enr:-P24QMCqw4i6n1Nv11FJxJ8agWRGeZtrtIXZO1phU1oQ__LzZPak6k8BKcwga_mzMWbIWQ_jnJAq76MNjm23a3ecV5YFgmlkgnY0gmlwhC_ygr2KbXVsdGlhZGRyc7hOAAgEL_KCvQZ2XwALBC_ygr2RAnZfzQMANTYwZGVsaXZlcnktMDEuYWMtY24taG9uZ2tvbmctYy5sb2dvcy5kZXYuc3RhdHVzLmltBnZfgnJzkwADCAAAAAEAAgADAAQABQAGAAeJc2VjcDI1NmsxoQM-bkGjRkv-LaWVTYx_vFwM_CywzRbAnzUaLSAGjEsj-IN0Y3CCdl-Fd2FrdTIv",
+      "peer_id": "16Uiu2HAmGrh92YTu2UpCHeY8tWAfUhwCkzt48zcX2jjrimQrbEbq",
       "protocols": "relay,store,filter,lightpush,mix"
     },
     {
       "node": "delivery-01.do-ams3.logos.dev",
       "cluster": "3",
-      "multiaddr": "/dns4/delivery-01.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmTUbnxLGT9JvV6mu9oPyDjqHK4Phs1VDJNUgESgNSkuby",
-      "enr": "enr:-Pu4QAG9uhO5SNc4bcHBXdBog17qfW0uJvWPc-NS1GDPdfMbShfHDu46C5RrfMmL6X4s_bqxNWNAD3vIGqUiH_AIaAIPgmlkgnY0gmlwhIpEeomKbXVsdGlhZGRyc7hFAAgEikR6iQZ2XwALBIpEeomRAnZfzQMALDYnZGVsaXZlcnktMDEuZG8tYW1zMy5sb2dvcy5kZXYuc3RhdHVzLmltBnZfgnJzkwADCAAAAAEAAgADAAQABQAGAAeJc2VjcDI1NmsxoQPcNf1t0Dfc2cPBXBUE-V1ieyP6gRlxQsXjuYjgYHll5IN0Y3CCdl-DdWRwgiMohXdha3UyLw",
-      "peer_id": "16Uiu2HAmTUbnxLGT9JvV6mu9oPyDjqHK4Phs1VDJNUgESgNSkuby",
+      "multiaddr": "/dns4/delivery-01.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmQabBHENv6kgCHAT8Cic517WQqE6RRtrmKVRCDVfazVNj",
+      "enr": "enr:-PS4QM8_32W2ifCXTKsONbFNFu4N3CdydY7PkFLjglwaSCWyP5l6pmzQujtdZzIOrPqoBC12ObrcR5rNzC_RmZ-9jxQFgmlkgnY0gmlwhIpEeomKbXVsdGlhZGRyc7hFAAgEikR6iQZ2XwALBIpEeomRAnZfzQMALDYnZGVsaXZlcnktMDEuZG8tYW1zMy5sb2dvcy5kZXYuc3RhdHVzLmltBnZfgnJzkwADCAAAAAEAAgADAAQABQAGAAeJc2VjcDI1NmsxoQOxK7f0GKSl5ezN5KEwqA3J6-Qk9G1DDJ-q_zO9X03UlIN0Y3CCdl-Fd2FrdTIv",
+      "peer_id": "16Uiu2HAmQabBHENv6kgCHAT8Cic517WQqE6RRtrmKVRCDVfazVNj",
       "protocols": "relay,store,filter,lightpush,mix"
     },
     {
       "node": "delivery-01.gc-us-central1-a.logos.dev",
       "cluster": "3",
-      "multiaddr": "/dns4/delivery-01.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm4S1JYkuzDKLKQvwgAhZKs9otxXqt8SCGtB4hoJP1S397",
-      "enr": "enr:-QEEuEAunrJpJbJz9rCcv_dkOywwEdWPIwiqpQNeFGBp-mVE32CKZGeoQgRjAaxBUE2uf9wd38hjJVZQnhcS-zhsH3EvD4JpZIJ2NIJpcISId5xXim11bHRpYWRkcnO4TgAIBIh3nFcGdl8ACwSId5xXkQJ2X80DADU2MGRlbGl2ZXJ5LTAxLmdjLXVzLWNlbnRyYWwxLWEubG9nb3MuZGV2LnN0YXR1cy5pbQZ2X4Jyc5MAAwgAAAABAAIAAwAEAAUABgAHiXNlY3AyNTZrMaEChc8IBS94GsKg5JwnGX-N0us-7jHLNsKbA_-i8ayo2QaDdGNwgnZfg3VkcIIjKIV3YWt1Mi8",
-      "peer_id": "16Uiu2HAm4S1JYkuzDKLKQvwgAhZKs9otxXqt8SCGtB4hoJP1S397",
+      "multiaddr": "/dns4/delivery-01.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAkwEoBh8ALMQDQbK2augCbpc4Ex8mt4e2JWpP9xnSPetoi",
+      "enr": "enr:-P24QIGUP3D-Ap3O4paIFRnXBp-rNGRqVROXi6tC1hybr4z_H-jGnPrpIWR2B9fh027NPsmENDb69pluV3gbtWNiskkFgmlkgnY0gmlwhIh3nFeKbXVsdGlhZGRyc7hOAAgEiHecVwZ2XwALBIh3nFeRAnZfzQMANTYwZGVsaXZlcnktMDEuZ2MtdXMtY2VudHJhbDEtYS5sb2dvcy5kZXYuc3RhdHVzLmltBnZfgnJzkwADCAAAAAEAAgADAAQABQAGAAeJc2VjcDI1NmsxoQIa7iHA4lYZZLjF_zo3wmTLOXv0Mb7DSv2Nwso7ParfSYN0Y3CCdl-Fd2FrdTIv",
+      "peer_id": "16Uiu2HAkwEoBh8ALMQDQbK2augCbpc4Ex8mt4e2JWpP9xnSPetoi",
       "protocols": "relay,store,filter,lightpush,mix"
     },
     {
       "node": "delivery-02.ac-cn-hongkong-c.logos.dev",
       "cluster": "3",
-      "multiaddr": "/dns4/delivery-02.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAkvwhGHKNry6LACrB8TmEFoCJKEX29XR5dDUzk3UT3UNSE",
-      "enr": "enr:-QEEuEAtrd4c9EOGjpMCbaaoYVZf_5nXNiTDusDcr4TwOga5igyO2DfZLUxKKzfYiN4r20TDqice2vGAXx_6YrBD9dnMD4JpZIJ2NIJpcIQrY2cKim11bHRpYWRkcnO4TgAIBCtjZwoGdl8ACwQrY2cKkQJ2X80DADU2MGRlbGl2ZXJ5LTAyLmFjLWNuLWhvbmdrb25nLWMubG9nb3MuZGV2LnN0YXR1cy5pbQZ2X4Jyc5MAAwgAAAABAAIAAwAEAAUABgAHiXNlY3AyNTZrMaECFoyQN3OKoomrBrF0xbCr0DbWAXtanl4J8MDpWYmRxwODdGNwgnZfg3VkcIIjKIV3YWt1Mi8",
-      "peer_id": "16Uiu2HAkvwhGHKNry6LACrB8TmEFoCJKEX29XR5dDUzk3UT3UNSE",
+      "multiaddr": "/dns4/delivery-02.ac-cn-hongkong-c.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm4e3iRT5XumvXDGy2Xa2XybTJsLtqkTiEQacjs2zq661K",
+      "enr": "enr:-P24QMXDBvfdW7vvVCpA836BDK200rY_RVByCWXx9uCL9EQnEiaePqX91-iXF18reSW5vy38zZzMWnuP5LraWgsQMWUFgmlkgnY0gmlwhCtjZwqKbXVsdGlhZGRyc7hOAAgEK2NnCgZ2XwALBCtjZwqRAnZfzQMANTYwZGVsaXZlcnktMDIuYWMtY24taG9uZ2tvbmctYy5sb2dvcy5kZXYuc3RhdHVzLmltBnZfgnJzkwADCAAAAAEAAgADAAQABQAGAAeJc2VjcDI1NmsxoQKI5LpVc8E73kw5KEFMVr5dEJRBoc63eYcjWvRxWUQ_boN0Y3CCdl-Fd2FrdTIv",
+      "peer_id": "16Uiu2HAm4e3iRT5XumvXDGy2Xa2XybTJsLtqkTiEQacjs2zq661K",
       "protocols": "relay,store,filter,lightpush,mix"
     },
     {
       "node": "delivery-02.do-ams3.logos.dev",
       "cluster": "3",
-      "multiaddr": "/dns4/delivery-02.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmMK7PYygBtKUQ8EHp7EfaD3bCEsJrkFooK8RQ2PVpJprH",
-      "enr": "enr:-Pu4QLkKhGb-7_jW-KKCF0BJ0x7ZBV5msw5sRo3fTLMcvpM0On_6w9o4-GjgeL5Iuw2krAuKUi2xmB0Jh_J7vKeRdfYPgmlkgnY0gmlwhK6KavSKbXVsdGlhZGRyc7hFAAgEropq9AZ2XwALBK6KavSRAnZfzQMALDYnZGVsaXZlcnktMDIuZG8tYW1zMy5sb2dvcy5kZXYuc3RhdHVzLmltBnZfgnJzkwADCAAAAAEAAgADAAQABQAGAAeJc2VjcDI1NmsxoQOAoYZybxiwmYGHwgJ-sxotP5bpqfNHTp017sBHTKp73oN0Y3CCdl-DdWRwgiMohXdha3UyLw",
-      "peer_id": "16Uiu2HAmMK7PYygBtKUQ8EHp7EfaD3bCEsJrkFooK8RQ2PVpJprH",
+      "multiaddr": "/dns4/delivery-02.do-ams3.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAmHCgyhHbfhoSdWcsU1ka7Dpx9ZEXfi2qDqSGL2RwnNv4t",
+      "enr": "enr:-PS4QANYDoX_yUqBJiwDXXJNV3XvN1T7OYWpaYNtPeejaIBfQMzA96A0Y9D4GlS1iLwVD5nEokvhoUJnWyzfaM5I1YIFgmlkgnY0gmlwhK6KavSKbXVsdGlhZGRyc7hFAAgEropq9AZ2XwALBK6KavSRAnZfzQMALDYnZGVsaXZlcnktMDIuZG8tYW1zMy5sb2dvcy5kZXYuc3RhdHVzLmltBnZfgnJzkwADCAAAAAEAAgADAAQABQAGAAeJc2VjcDI1NmsxoQNDjbDOnamIPUI7_yVkN82gC0fejFijiXADWmlkdR5XrYN0Y3CCdl-Fd2FrdTIv",
+      "peer_id": "16Uiu2HAmHCgyhHbfhoSdWcsU1ka7Dpx9ZEXfi2qDqSGL2RwnNv4t",
       "protocols": "relay,store,filter,lightpush,mix"
     },
     {
       "node": "delivery-02.gc-us-central1-a.logos.dev",
       "cluster": "3",
-      "multiaddr": "/dns4/delivery-02.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm8Y9kgBNtjxvCnf1X6gnZJW5EGE4UwwCL3CCm55TwqBiH",
-      "enr": "enr:-QEEuECP6LAld02hZT1T9gjvNWgj-KOb_zQXGfq3TH7eMGfMZRNRtGgQPyo8wjggV8rdhZtIA7obkZEsIedMu56UWa25D4JpZIJ2NIJpcIQie8kZim11bHRpYWRkcnO4TgAIBCJ7yRkGdl8ACwQie8kZkQJ2X80DADU2MGRlbGl2ZXJ5LTAyLmdjLXVzLWNlbnRyYWwxLWEubG9nb3MuZGV2LnN0YXR1cy5pbQZ2X4Jyc5MAAwgAAAABAAIAAwAEAAUABgAHiXNlY3AyNTZrMaECwtDRohc3dc8SRmKp88ZTxpCn5DxXHwagSKknH65_gOKDdGNwgnZfg3VkcIIjKIV3YWt1Mi8",
-      "peer_id": "16Uiu2HAm8Y9kgBNtjxvCnf1X6gnZJW5EGE4UwwCL3CCm55TwqBiH",
+      "multiaddr": "/dns4/delivery-02.gc-us-central1-a.logos.dev.status.im/tcp/30303/p2p/16Uiu2HAm9FDUrL2iGDsEFYntjLAFrZEoENgEYjHvPvM14acFCZ3Z",
+      "enr": "enr:-P24QH9xh1VUXUiZy_7n_6KPq6L_pzQy6y1jE6ZTSaQOFYtWYUiaepEoh7cZhbIcnbeU14QHm7UAybc8lsV9YtOwD0sFgmlkgnY0gmlwhCJ7yRmKbXVsdGlhZGRyc7hOAAgEInvJGQZ2XwALBCJ7yRmRAnZfzQMANTYwZGVsaXZlcnktMDIuZ2MtdXMtY2VudHJhbDEtYS5sb2dvcy5kZXYuc3RhdHVzLmltBnZfgnJzkwADCAAAAAEAAgADAAQABQAGAAeJc2VjcDI1NmsxoQLNVdiq_jIOezO8DvnxJZmZKBOEe-c0wDr_ZXFN9bhaTIN0Y3CCdl-Fd2FrdTIv",
+      "peer_id": "16Uiu2HAm9FDUrL2iGDsEFYntjLAFrZEoENgEYjHvPvM14acFCZ3Z",
       "protocols": "relay,store,filter,lightpush,mix"
     }
   ]
