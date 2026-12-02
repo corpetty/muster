@@ -1,14 +1,14 @@
 # Install Muster from its catalogue
 
-**As of 2026-10-08 (exo-dcc.3); updated for Muster 0.5.0 on 2026-11-26.** For anyone with Logos Basecamp who wants to try Muster. You add Muster's catalogue once, then install Muster like any other app; its dependencies come from the official Logos catalogue. Every label below was read on screen in Basecamp 0.3.2 on 2026-10-08, from a catalogue served locally (`docs/design/catalogue-install.md`, §7). The code wins over this page.
+**As of 2026-10-08 (exo-dcc.3); updated for Basecamp 0.4.0 on 2026-12-02 (exo-7a3).** For anyone with Logos Basecamp who wants to try Muster. You add Muster's catalogue once, then install Muster like any other app; its dependencies come from the official Logos catalogue. Every label below was read on screen in a fresh Basecamp 0.4.0 profile on 2026-12-02, from a catalogue served locally (`scripts/basecamp-local-catalogue.sh`). The code wins over this page.
 
-> **No Basecamp yet?** The [latest release](https://github.com/corpetty/muster/releases/latest) also carries an AppImage: Basecamp 0.3.2 with Muster and its dependencies already installed. Download it, `chmod +x`, run it and click **M**; nothing on this page is needed. This page is for adding Muster to the Basecamp you already run.
+> **No Basecamp yet?** The [latest release](https://github.com/corpetty/muster/releases/latest) also carries an AppImage: Basecamp with Muster and its dependencies already installed. Download it, `chmod +x`, run it and click **M**; nothing on this page is needed. This page is for adding Muster to the Basecamp you already run.
 
 ## What you need
 
 - **Linux (x86_64 or arm64) or an Apple Silicon Mac.** Releases since 0.3.4 carry all three; on a Mac, see also [`macos.md`](macos.md). The private LEZ multisig's provers are built for Linux x86_64 only, so a private multisig needs that platform.
-- **Logos Basecamp 0.3.2**, from [its releases](https://github.com/logos-co/logos-basecamp/releases).
-- **About 650 MB of downloads and ten minutes.** Most of it is Muster's dependencies, which come from the official Logos catalogue.
+- **Logos Basecamp 0.4.0 or later**, from [its releases](https://github.com/logos-co/logos-basecamp/releases). Muster since 0.6.0 runs its backend as a core module, which an older Basecamp cannot start; on Basecamp 0.3.2, stay on Muster 0.5.0 or use its AppImage.
+- **About 1 GB of downloads and ten minutes.** Most of it is Muster's dependencies, which come from the official Logos catalogue.
 
 ## What adding the catalogue trusts
 
@@ -34,15 +34,16 @@ Basecamp accepts only `https://` repository URLs. Any other URL is refused with 
 
 **Install from Applications**, not from Package Manager (see "Known rough edges").
 
-1. Open **Applications** (the top icon at the bottom of the sidebar).
-2. Search `muster`. Muster appears under a **Muster** heading; click it. The **Add Application** dialog opens.
-3. Untick what you don't want (below), then press **Install**. When it finishes, the button reads **Launch**.
+1. Open **Applications**: **Discover Applications** on Basecamp's home page, or the top icon at the bottom of the sidebar.
+2. Search `muster`. Muster appears under a **Muster** heading; click it. **Details** lists the packages it needs, with the version of each.
+3. Press **Install**. The **Install App?** dialog lists every change, the optional packages (untick what you don't want, below) and two notices; press **Install anyway**, since nothing is signed. When it finishes, the button reads **Open**.
 
 The link `basecamp://app/muster_ui` does the same thing once the catalogue is added. Basecamp asks **Install an app for this?** ("muster_ui can handle this, but it is not installed yet"), and **Install** opens the same dialog.
 
 The dialog lists:
 
-- **Required:** Muster and Muster Module from the Muster catalogue. From Logos Official: Delivery Module, LEZ Core Module, keystore_module, eth_rpc_module, EVM Fee Estimator, EVM Transaction Sender, LEZ RLN Module, RLN Module, and the Storage Module, which FileShare uses (in `muster_ui`'s requirements since 0.5.0; Basecamp ships it).
+- **Required (13):** Muster and Muster Module from the Muster catalogue. From Logos Official: Delivery Module, LEZ Core Module, keystore_module, eth_rpc_module, EVM Transaction Sender, EVM Fee Estimator, the LEZ RLN and RLN modules Muster names, and the RLN modules Delivery Module 0.4 needs (`rln_module`, `rln_lez_module`, `membership_allocation_client_module`). Each at one version: the one Muster Module accepts.
+- **Storage Module, reinstalled.** FileShare uses it, Muster declares it optional, and Basecamp ships it; Basecamp 0.4.0 still plans to replace its own copy with Logos Official's build of the same version, and says "Something here changes who signed it: storage_module is not signed by Logos, who signed the version you have". Storage restarts afterwards.
 - **Optional, pre-ticked:** libp2p Networking, Module State (Basecamp ships it), Verified Proxy Module, **Monero Node (local)**, Monero Wallet Backend, the Chat Module, and from the Muster catalogue the two **LEZ Multisig Provers**. The Monero Wallet Backend brings `monero_node_module` and `monero_wallet_core_module` with it.
 
 The dialog offers the newest version each catalogue holds. The packages come from `ui/metadata.json` and `module/metadata.json`; this list was last read on screen for Muster 0.3.0, so the dialog may order or name them a little differently.
@@ -59,7 +60,7 @@ Keep the rest:
 
 ## 3. Open Muster
 
-Press **Launch**, or later click Muster's icon in the sidebar. **Needs you** shows **Getting started**: share your contact link, start or join a room, name someone, and (optional) set up an Ethereum account. Your account and chains are set up from there: [`basecamp-fresh-install.md`](basecamp-fresh-install.md), §1 on.
+Press **Open**, or later click Muster's icon in the sidebar. **Needs you** shows **Getting started**: share your contact link, start or join a room, name someone, and (optional) set up an Ethereum account. Your account and chains are set up from there: [`basecamp-fresh-install.md`](basecamp-fresh-install.md), §1 on.
 
 Installing starts nothing. Opening Muster starts the modules it declares.
 
@@ -69,6 +70,7 @@ Basecamp shows a new Muster release after **Package Repositories → Refresh** o
 
 ## Known rough edges
 
+- **The install dialog can be taller than the window.** On a screen 900 pixels high its **Install anyway** button is below the edge and the dialog does not scroll; make the window taller (Basecamp 0.4.0).
 - **Package Manager times out on Muster.** Package Manager → search `muster` → **INSTALL** downloads Muster and all its dependencies in one request, with a five-minute limit for the whole set (`DOWNLOAD_TIMEOUT_MS` in logos-package-manager-ui). The default download source, **Any**, tries each official package over Logos Storage first, and a stalled attempt waits a minute or two before falling back to GitHub. On 2026-10-08 the result was **Install Failed: Download failed** with nothing installed, twice. **RETRY** started over and failed the same way. Setting Settings → Package Repositories → **Download source: HTTP only** let the third try finish, in 4 min 50 s, just inside the limit. Applications, and the `basecamp://app/muster_ui` link, download one package at a time with five minutes for each, and finished first time.
 - **The install dialog's size doesn't change when you untick.** It reads 658.7 MB either way.
 - **The link's prompt names the package, not the app**: "muster_ui can handle this".
