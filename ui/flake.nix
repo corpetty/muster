@@ -184,17 +184,21 @@
            else throw "ui/${baseNameOf file}: ${builtins.concatStringsSep "; " errs}";
 
       base = checked ./metadata.json;
-      # The runner's muster_ui: the same, with both provers among its dependencies, because
-      # the builder puts only `dependencies` in the runner's module set (exo-e77). It is a file
-      # beside metadata.json, because the runner reads the icon relative to it; evaluation
-      # refuses it unless it is metadata.json plus the two provers, so the two never drift.
+      # The runner's muster_ui: the same, with storage_module and both provers among its
+      # dependencies, because the builder puts only `dependencies` in the runner's module set
+      # (exo-e77). muster_module declares all three optional; the published muster_ui does not
+      # require storage_module, since every Basecamp ships its own and requiring it made
+      # Basecamp 0.4 swap its signed copy for the catalogue's (exo-991). It is a file beside
+      # metadata.json, because the runner reads the icon relative to it; evaluation refuses it
+      # unless it is metadata.json plus those three, so the two never drift.
       runnerUi =
         let cfg = builtins.fromJSON (builtins.readFile ./metadata.json);
             runnerCfg = builtins.fromJSON (builtins.readFile ./metadata.runner.json);
-            prover = name: { inherit name; version = moduleRanges.${name}; };
-        in if runnerCfg == cfg // { dependencies = cfg.dependencies ++ [ (prover "lez_msig_module") (prover "lez_msig_v04_module") ]; }
+            optional = name: { inherit name; version = moduleRanges.${name}; };
+            extra = map optional [ "storage_module" "lez_msig_module" "lez_msig_v04_module" ];
+        in if runnerCfg == cfg // { dependencies = cfg.dependencies ++ extra; }
            then checked ./metadata.runner.json
-           else throw "ui/metadata.runner.json must be ui/metadata.json with lez_msig_module and lez_msig_v04_module appended to dependencies";
+           else throw "ui/metadata.runner.json must be ui/metadata.json with storage_module, lez_msig_module and lez_msig_v04_module appended to dependencies";
 
       nixpkgs = logos-module-builder.inputs.nixpkgs;
 
