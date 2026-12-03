@@ -6,6 +6,8 @@ These are findings from running Muster in Logos Basecamp, written for the Baseca
 
 ### Installing an app reinstalls the bundled storage_module at the version it already has
 
+Filed as [logos-basecamp#618](https://github.com/logos-co/logos-basecamp/issues/618) (2026-12-03).
+
 **Seen** on 2026-12-02 with Basecamp 0.4.0's release AppImage, a fresh `--user-dir`, and Muster 0.6.0 from Muster's catalogue (`raw.githubusercontent.com/corpetty/muster/main/catalog/logos-repo.json`) beside Logos Official.
 
 **What happens:**
@@ -26,6 +28,8 @@ Any package that depends on storage_module, `storage_ui` included, should trip t
 **Ask:** keep an installed module whose version satisfies the requested range, whatever its root hash, unless the person asks for an update. Or, if a re-sign is intended, say so in the notice rather than presenting it as a change of signer.
 
 ### The install dialog is taller than a 900 px window
+
+Filed as [logos-basecamp#619](https://github.com/logos-co/logos-basecamp/issues/619) (2026-12-03).
 
 **Seen:** the same session, in a window 900 px tall. The "Install App?" dialog for Muster lists 13 required and 9 optional packages, and does not scroll. The **Install anyway** button for unsigned packages falls below the window's edge, so the install can only be finished by enlarging the window.
 
