@@ -3810,6 +3810,7 @@ proc introducersJson(who: seq[Introducer]): JsonNode =
 var gRlnProbe: RlnProbe = nil
 var gRlnNode: tuple[state, message: string]
 var gRlnNodeAt = 0.0
+var gRlnScopes = RlnScopes(registry: LogosTestRegistry, identifier: RlnIdentifierHex)
 
 proc rlnRowNow(): JsonNode =
   ## This node's RLN membership row. Off logos.test it costs nothing; on it, delivery's
@@ -3817,12 +3818,14 @@ proc rlnRowNow(): JsonNode =
   ## probe, whose chain reads never block this thread.
   let preset = presetOf(gDeliveryConfig)
   if preset == RlnPreset and gSession != nil and epochTime() - gRlnNodeAt > 5.0:
-    gRlnNode = parseRlnState(gSession.rlnState())
+    let raw = gSession.rlnState()
+    gRlnNode = parseRlnState(raw)
+    gRlnScopes = parseRlnScopes(raw)     # delivery 0.4.0 names its relay and Mix scopes
     gRlnNodeAt = epochTime()
   elif gSession == nil:
     gRlnNode = ("", "")
   if gRlnProbe == nil: gRlnProbe = newRlnProbe()
-  rlnRow(gRlnProbe.read(preset, gRlnNode.state, gRlnNode.message))
+  rlnRow(gRlnProbe.read(preset, gRlnNode.state, gRlnNode.message, gRlnScopes))
 
 # ── the node's mix path (exo-dcc.4) ─────────────────────────────────────────────
 var gMixIn: MixInputs

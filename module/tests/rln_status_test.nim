@@ -3,6 +3,10 @@
 ## payer short of the funding threshold reads "awaiting funding", names the payer and
 ## the registry's zone, and says what to send; nothing unread ever reads as ok; and the
 ## constants are the preset's own (the identifier is sha256 of delivery's scope).
+## Since delivery 0.4.0 / rln_module 0.20.0 (exo-7a3.12): the scopes are read from delivery's
+## rlnState (relay and Mix), the provisioning step the RLN module reports leads the row (on
+## awaiting_funding, its own payer and amount), a failed membership names its reason and
+## whether a retry helps, and the Mix membership is reported beside the relay one.
 
 import std/[json, strutils]
 import ../src/hashing/sha256
@@ -96,3 +100,59 @@ block deliveryPreset:
   doAssert RegistryZone == "testnet.lez.logos.co", RegistryZone
   doAssert FundingNative == "200000000"
   echo "7. the registry and its zone are delivery 0.4.0's logos.test preset OK"
+
+block scopesFromDelivery:
+  # delivery 0.4.0's rlnState (src/delivery_module_plugin.cpp at acfe102), inside lp's envelope
+  let raw = $(%*{"success": true, "value": $(%*{"state": "Ready", "message": "", "mode": "core",
+             "registryId": "logos:testnet:aa", "rlnIdentifier": "bb", "epochSizeSec": 600,
+             "mixRegistryId": "logos:testnet:cc", "mixRlnIdentifier": "dd"})})
+  let sc = parseRlnScopes(raw)
+  doAssert sc.registry == "logos:testnet:aa" and sc.identifier == "bb", $sc
+  doAssert sc.mixRegistry == "logos:testnet:cc" and sc.mixIdentifier == "dd", $sc
+  # an older delivery (no ids in its reply) or no node: the preset's own relay scope, no Mix
+  let old = parseRlnScopes("Ready")
+  doAssert old.registry == LogosTestRegistry and old.identifier == RlnIdentifierHex and old.mixRegistry == ""
+  doAssert parseRlnScopes("").registry == LogosTestRegistry
+  echo "10. the scopes are delivery's own (relay and Mix), else the preset's relay scope OK"
+
+block provisioning:
+  let fund = %*{"registry_id": "logos:testnet:aa", "state": "unknown",
+                "provisioning": {"step": "awaiting_funding", "payer": Payer, "required": "250000000",
+                                 "price": "200000000", "fee_reserve": "50000000", "balance": "10"}}
+  let r = rlnRow(RlnInputs(preset: "logos.test", node: "Ready", membership: fund))
+  doAssert r["level"].getStr() == "warn" and "awaiting funding" in r["detail"].getStr(), $r
+  doAssert Payer in r["remedy"].getStr() and "250000000" in r["remedy"].getStr(), $r
+  doAssert FundingNative notin r["remedy"].getStr(), "the module's own amount, not the constant"
+  doAssert r["payer"].getStr() == Payer and r["required"].getStr() == "250000000" and r["balance"].getStr() == "10", $r
+  doAssert "messages wait" in r["detail"].getStr()
+  for (step, level, word) in [("delegating", "warn", "allocator"), ("waiting_for_wallet", "unknown", "wallet"),
+                              ("registering", "warn", "registering"), ("done", "warn", "registered")]:
+    let x = rlnRow(RlnInputs(preset: "logos.test", node: "Ready",
+                             membership: %*{"state": "unknown", "provisioning": {"step": step}}))
+    doAssert x["level"].getStr() == level and word in x["detail"].getStr(), step & " → " & $x
+  let refused = rlnRow(RlnInputs(preset: "logos.test", node: "Ready",
+                       membership: %*{"state": "unknown", "provisioning": {"step": "refused", "detail": "the allocator said no"}}))
+  doAssert refused["level"].getStr() == "down" and "the allocator said no" in refused["detail"].getStr(), $refused
+  echo "11. the RLN module's provisioning step leads the row; awaiting_funding names its payer and amount OK"
+
+block failedReason:
+  let retry = rlnRow(RlnInputs(preset: "logos.test", node: "Ready",
+                     membership: %*{"state": "failed", "failed_reason": "window elapsed", "retryable": true}))
+  doAssert retry["level"].getStr() == "down" and "window elapsed" in retry["detail"].getStr(), $retry
+  doAssert "again" in retry["remedy"].getStr()
+  let final = rlnRow(RlnInputs(preset: "logos.test", node: "Ready",
+                     membership: %*{"state": "failed", "failed_reason": "refused by provider", "retryable": false}))
+  doAssert "refused by provider" in final["detail"].getStr() and "not help" in final["remedy"].getStr(), $final
+  echo "12. a failed membership names its reason and whether trying again helps OK"
+
+block mix:
+  let both = rlnRow(RlnInputs(preset: "logos.test", node: "Ready",
+                    membership: %*{"state": "active"}, mixMembership: %*{"state": "pending"}))
+  doAssert both["level"].getStr() == "ok" and both["mix"].getStr() == "pending", $both
+  doAssert "Mix" in both["detail"].getStr() and "pending" in both["detail"].getStr(), $both
+  let none = rlnRow(RlnInputs(preset: "logos.test", node: "Ready", membership: %*{"state": "active"}))
+  doAssert not none.hasKey("mix"), $none
+  echo "13. the Mix membership is reported beside the relay one OK"
+
+
+echo "rln_status_test: ok"
