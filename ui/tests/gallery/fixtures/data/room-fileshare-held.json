@@ -70,8 +70,6 @@
   "rlnStatusJson": "{}",
   "keystoreStatusJson": "{\"key\":\"keystore\",\"name\":\"EVM keystore\",\"level\":\"down\",\"detail\":\"keystore_module sees muster's calls as unknown, not muster_module: every signing request would be refused\",\"approvers\":[\"evm_signer_ui\"],\"accounts\":[],\"remedy\":\"The runtime must attribute muster_module's calls to it as a plain module; check the origin muster passes to lp_client_create and the host's caller attestation.\",\"identity\":{\"kind\":\"unknown\",\"identity\":\"\"},\"backend\":\"auto\",\"on\":false,\"selected\":\"\",\"binding\":\"none\"}",
   "keystoreRequestsJson": "{\"backend\":\"auto\",\"selected\":\"\",\"requests\":[]}",
-  "identityPlatformJson": "{\"state\":\"none\",\"backend\":\"local\",\"locked\":false,\"changeable\":false}",
-  "identityAskJson": "{}",
   "walletSummaryJson": "{}",
   "supportJson": "{}",
   "supportSendJson": "{}",

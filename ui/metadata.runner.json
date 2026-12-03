@@ -130,9 +130,6 @@
       "intent": "monero.wallet.send"
     },
     {
-      "intent": "keystore.accounts.open"
-    },
-    {
       "intent": "wallets.unlock"
     }
   ]
