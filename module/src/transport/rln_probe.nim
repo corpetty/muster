@@ -34,7 +34,8 @@ type
     lezRln, rln: ptr LpClient
     wallet: JsonNode
     walletAt: float
-    balance, membership: AsyncRead
+    balance, membership, mixMembership: AsyncRead
+    mixScope: string              ## the Mix scope last asked about; a change drops its reply
 
 proc onRead(ok: cint, json: cstring, userData: pointer) {.cdecl, gcsafe.} =
   ## On the callee's thread: copy the reply into the queue (no Nim GC), nothing more.
@@ -45,6 +46,7 @@ proc newRlnProbe*(): RlnProbe =
   result = RlnProbe()
   initInboundQueue(result.balance.q)
   initInboundQueue(result.membership.q)
+  initInboundQueue(result.mixMembership.q)
   GC_ref(result)                # the callbacks hold pointers into it
 
 proc client(p: RlnProbe, name: string): ptr LpClient =
@@ -103,8 +105,11 @@ proc drain(r: var AsyncRead, now: float) =
     if j != nil: r.last = j            # a failed read keeps the last good one, never zero
   if r.inFlight and now - r.sentAt > AsyncMs.float / 1000 + 5: r.inFlight = false
 
-proc read*(p: RlnProbe, preset, node, nodeMessage: string): RlnInputs =
-  ## Everything rlnRow needs, now. Off the RLN preset nothing is asked.
+proc read*(p: RlnProbe, preset, node, nodeMessage: string,
+           scopes = RlnScopes(registry: LogosTestRegistry, identifier: RlnIdentifierHex)): RlnInputs =
+  ## Everything rlnRow needs, now. Off the RLN preset nothing is asked. `scopes` is what
+  ## delivery's rlnState names (parseRlnScopes): the relay membership, and the Mix one
+  ## when delivery runs Mix.
   result = RlnInputs(preset: preset, node: node, nodeMessage: nodeMessage)
   if preset != RlnPreset: return
   let now = epochTime()
@@ -113,13 +118,23 @@ proc read*(p: RlnProbe, preset, node, nodeMessage: string): RlnInputs =
     p.walletAt = now
   p.balance.drain(now)
   p.membership.drain(now)
+  p.mixMembership.drain(now)
+  let mixScope = scopes.mixRegistry & "/" & scopes.mixIdentifier
+  if mixScope != p.mixScope:
+    p.mixScope = mixScope
+    p.mixMembership.last = nil
   let payer = (if p.wallet != nil and p.wallet.kind == JObject and p.wallet{"state"}.getStr() == "ready":
                  p.wallet{"payer"}.getStr() else: "")
   if payer.len > 0 and not p.balance.inFlight and now - p.balance.sentAt > ChainEveryS:
     p.fire(p.balance, LezRlnModule, "get_native_balance", $(%*[payer]), now)
   if node.len > 0 and node != "Disabled" and not p.membership.inFlight and
      now - p.membership.sentAt > ChainEveryS:
-    p.fire(p.membership, RlnModule, "get_membership_state", $(%*[LogosTestRegistry, RlnIdentifierHex]), now)
+    p.fire(p.membership, RlnModule, "get_membership_state", $(%*[scopes.registry, scopes.identifier]), now)
+  if scopes.mixRegistry.len > 0 and node.len > 0 and node != "Disabled" and
+     not p.mixMembership.inFlight and now - p.mixMembership.sentAt > ChainEveryS:
+    p.fire(p.mixMembership, RlnModule, "get_membership_state",
+           $(%*[scopes.mixRegistry, scopes.mixIdentifier]), now)
   result.wallet = p.wallet
   result.balance = p.balance.last
   result.membership = p.membership.last
+  if scopes.mixRegistry.len > 0: result.mixMembership = p.mixMembership.last

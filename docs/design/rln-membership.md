@@ -128,6 +128,10 @@ What that flow already does by itself, from the modules' contracts (`liblogos_rl
   payer to hold the price plus a fee reserve (~1.8×10⁸ native at base fee 8), then
   registers; `get_membership_state` and `membership_state_changed` report pending → active.
 - So the only step a person must take is **getting the payer funded**.
+- **Since delivery 0.4.0 / `rln_module` 0.20.0** (exo-7a3.12):
+  - delivery's `rlnState` names the scopes the node runs under: the relay registry and identifier and, with Mix, a second registry. Muster asks `get_membership_state` for each, and the row reports the Mix membership beside the relay one.
+  - While no membership exists, the reply's `provisioning` step leads the row: delegating, waiting_for_wallet, awaiting_funding, registering, done or refused. On awaiting_funding the remedy names the module's own payer and `required` amount, in place of Muster's constant.
+  - A failed membership names its `failed_reason`, and says whether trying again helps (`retryable`).
 
 **Funding, three paths:**
 
