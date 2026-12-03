@@ -90,6 +90,8 @@ proc onStatus*(r: var SignRequests, handle: string, reply: JsonNode) =
     case reply{"state"}.getStr()
     of "offered": p.state = ssWaiting
     of "rendered": p.state = ssShown
+    # signer_manager_module (0.2.x): approved, its signer still working; fetch_result follows
+    of "signing": p.state = ssShown
     of "settled":
       case reply{"reason"}.getStr()
       of "approved": p.state = ssApproved

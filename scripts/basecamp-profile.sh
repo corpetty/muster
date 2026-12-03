@@ -5,13 +5,13 @@
 #   scripts/basecamp-profile.sh alice [--fresh] [--xvfb :97] [--no-launch]
 #
 # It installs into .run/basecamp/<name>/ (Basecamp's --user-dir):
-#   1. the release AppImage (infra/basecamp/release-0.3.2.env), downloaded once and checked;
+#   1. the release AppImage (infra/basecamp/release-0.4.0.env), downloaded once and checked;
 #   2. the Logos Official packages, each checked against its sha256: muster's dependencies
-#      (infra/basecamp/bundle-0.3.2.tsv, the set the release AppImage bakes in:
-#      keystore_module, eth_rpc_module, fee_module, tx_sender_module, delivery_module,
-#      lez_core, the RLN modules) and what a person adds from the default catalog
-#      (infra/basecamp/catalog-0.3.2.tsv: the keystore, signer and RPC UIs, token_list_module,
-#      verified_proxy_module). A local install resolves no dependencies, so these go first;
+#      (infra/basecamp/bundle-0.4.0.tsv, the set the release AppImage bakes in: delivery and
+#      its RLN modules, lez_core, the 0.2.x EVM modules and the signer manager) and what a
+#      person adds from the default catalog (infra/basecamp/catalog-0.4.0.tsv: the keystore,
+#      signer and RPC apps). Both are written by scripts/basecamp-bundle.py. A local install
+#      resolves no dependencies, so these go first;
 #   3. muster_module and muster_ui from this tree, as .#lgx-portable (the release accepts
 #      only the portable variant);
 # then launches Basecamp on that profile. Nothing is seeded: no MUSTER_* variable is set.
@@ -40,7 +40,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 SUB=(--extra-substituters https://cache.nix.logos.co)
-. infra/basecamp/release-0.3.2.env
+. infra/basecamp/release-0.4.0.env
 BASE=$ROOT/.run/basecamp
 PROFILE=$BASE/$NAME
 mkdir -p "$BASE/catalog"

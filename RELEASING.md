@@ -44,7 +44,7 @@ Both are built from the same commit, and the AppImage contains exactly the four 
 
 ## Moving to a newer Basecamp
 
-Add `infra/basecamp/release-<tag>.env` (the AppImage URL and sha256, the design-system rev, and the `lgpm` rev from that release's `flake.lock`). Add `infra/basecamp/bundle-<tag>.tsv`: the dependencies Basecamp's Package Manager would install for Muster from the Logos Official index, closed over their own dependencies, each with its sha256. Then point `scripts/release-appimage.sh` and `scripts/ui-lint.sh` at the new env file.
+Add `infra/basecamp/release-<tag>.env` (the AppImage URL and sha256, the design-system rev, and the `lgpm` rev from that release's `flake.lock`). Write `infra/basecamp/bundle-<tag>.tsv` and `catalog-<tag>.tsv` with `scripts/basecamp-bundle.py --tag <tag>`: Muster's dependencies from the Logos Official index, each at the newest version its range admits and closed over their own, then the apps that answer Muster's intents; keep its `BUILTIN` list to what that release ships. Then point `scripts/release-appimage.sh`, `scripts/basecamp-profile.sh`, `scripts/basecamp-local-catalogue.sh`, `scripts/ui-lint.sh` and `scripts/lib/ui-dev.sh` at the new env file, and `ui/flake.nix`'s `logos-basecamp` input at the release's tag.
 
 ## Caveats
 

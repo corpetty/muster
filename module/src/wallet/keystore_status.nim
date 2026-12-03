@@ -2,8 +2,9 @@
 ## replies muster_module gathers from keystore_module and says what stands and what to
 ## do next. Never a false green: an unread or failed reply is never ok.
 ##
-## keystore_module (logos-co/logos-evm-keystore-module, 0.1.0 in Basecamp 0.3.1's
-## catalog) is the only module that holds EVM key material. Another module may READ
+## keystore_module (logos-co/logos-evm-keystore-module, 0.2.1 in Basecamp 0.4.0's catalog)
+## is the only module that holds EVM key material; signer_manager_module takes the
+## signing requests and has the Signer show them (exo-7a3.5). Another module may READ
 ## its accounts (list_accounts / get_labels / get_account_wallets are ungated) and
 ## REQUEST signatures, which a human approves in an approver's UI; it can never sign
 ## for itself or create a key. A request is admitted only from a caller the runtime
@@ -18,6 +19,9 @@ import std/[json, strutils]
 
 const
   KeystoreModule* = "keystore_module"
+  SignerManagerModule* = "signer_manager_module"
+    ## where signing requests go since the 0.2.x wallet modules (exo-7a3.5): the Signer shows
+    ## only its requests; keystore_module keeps the accounts
   Ours* = "muster_module"
     ## the name keystore_module must attribute our calls to
   SignerUi = "evm_signer_ui"
@@ -112,8 +116,10 @@ proc keystoreRow*(i: KeystoreInputs): JsonNode =
   else:
     let n = strs(i.accounts{"accounts"}).len
     if n == 0:
-      r = row("warn", "attested as " & Ours & "; no accounts yet",
-              "Create or import an account in " & KeystoreUi & " (intent evm.accounts.manage).")
+      # keystore_module 0.2.x lists no account of a locked wallet, so none may mean locked
+      r = row("warn", "attested as " & Ours & "; no accounts, or their wallet is locked",
+              "Unlock your wallet in " & SignerUi & " (intent wallets.unlock), or create or import an " &
+              "account in " & KeystoreUi & " (intent evm.accounts.manage).")
     else:
       r = row("ok", "attested as " & Ours & "; " & $n & (if n == 1: " account" else: " accounts") &
                     "; approvals by " & approvers.join(", "))

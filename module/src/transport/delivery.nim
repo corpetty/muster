@@ -22,6 +22,7 @@ import ./inbound_queue
 import ./store_catchup    # which store query next: a topic's whole history, then the window (exo-aaf)
 import ./received         # a messageReceived event, v0.2 or v0.3 (exo-eb6.1)
 import ./node_config      # what createNode gets, and the store peers (exo-eb6.1)
+import ./send_retry       # a refused send tried again (delivery 0.4.0, exo-7a3.5)
 
 # Transport diagnostics — off unless MUSTER_LP_DEBUG is set. When the delivery
 # node boot or cross-host relay misbehaves, this surfaces the lp createNode/start
@@ -70,6 +71,8 @@ type
     storeQueue: InboundQueue                      ## async store-query responses land here; poll() parses them
     lastCatchupMs: int64                          ## throttle: only re-query the store every gCatchupPeriodMs
     asked: string                                 ## the anonymityLevel createNode was given (exo-dcc.4)
+    sendQueue: InboundQueue                       ## each send's outcome lands here; poll() reads it
+    retry: SendRetry                              ## refused sends to try again (delivery 0.4.0)
 
 proc invoke(t: DeliveryTransport, meth, argsJson: string): JsonNode =
   ## One synchronous inter-module call. Returns the result JSON (or nil on error).
@@ -122,6 +125,27 @@ proc onSendResult(ok: cint, json: cstring, userData: pointer) {.cdecl, gcsafe.} 
   if gLpDebug: c_fprintf(cstderr, "MUSTER-LP send/sub-result ok=%d json=%s\n",
             ok, (if json != nil: json else: cstring"<nil>"))
 
+# A send's outcome (exo-7a3.5): delivery 0.4.0 answers a refused send with an error and
+# neither queues nor retries it, so each send carries a ticket naming it, and its outcome is
+# queued for poll(), which sends a refused one again (send_retry.nim). The ticket lives on
+# the shared heap: the callback runs on delivery's thread, with no Nim GC.
+type SendTicket = object
+  t: pointer                # the DeliveryTransport (kept alive by the module for its life)
+  id: int
+
+proc strstr(hay, needle: cstring): cstring {.importc, header: "<string.h>".}
+
+proc onSendOutcome(ok: cint, json: cstring, userData: pointer) {.cdecl, gcsafe.} =
+  onSendResult(ok, json, nil)
+  if userData == nil: return
+  let ticket = cast[ptr SendTicket](userData)
+  let refused = ok == 0 or json == nil or strstr(json, "\"success\":false") != nil
+  var rec: array[9, byte]   # the id, little-endian, then 1 = accepted
+  for i in 0 ..< 8: rec[i] = byte((ticket.id shr (8 * i)) and 0xff)
+  rec[8] = (if refused: 0'u8 else: 1'u8)
+  cast[DeliveryTransport](ticket.t).sendQueue.enqueue(rec)
+  freeShared(ticket)
+
 proc onStoreResult(ok: cint, json: cstring, userData: pointer) {.cdecl, gcsafe.} =
   ## Async storeQuery response, on delivery's thread. Enqueue the raw JSON (malloc +
   ## copy, no Nim GC) — poll() parses it on the module thread and ingests the missed
@@ -147,6 +171,7 @@ proc newDeliveryTransport*(nodeConfigJson = "{}", timeoutMs = 5000, mix = mixOff
                              timeoutMs: cint(timeoutMs))
   initInboundQueue(result.queue)             # ready before any callback can fire
   initInboundQueue(result.storeQueue)
+  initInboundQueue(result.sendQueue)
   # Store service peers for mesh-independent catchup — ALL entryNodes of the delivery
   # config (the fleet's own nodes serve store). fireCatchup round-robins across them,
   # so a peer that's down or throttling stalls one tick, not the whole catchup. Empty
@@ -199,6 +224,16 @@ method securityLevel*(t: DeliveryTransport): SecurityLevel =
     axisLevel(rungNull, "not attested here — the log attests provenance"),
     axisLevel(rungNull, "payload opaque (epoch-sealed); but topic + timing are visible to the store node"))
 
+proc sendAsync(t: DeliveryTransport, id: int, argsStr: string) =
+  ## One `send`, its outcome to come back to poll() under `id`.
+  let ticket = createShared(SendTicket)
+  ticket.t = cast[pointer](t)
+  ticket.id = id
+  if lp_invoke_async(t.client, "send".cstring, argsStr.cstring, t.timeoutMs,
+                     onSendOutcome, ticket) != LP_OK:
+    freeShared(ticket)
+    t.retry.outcome(id, accepted = false, now = epochTime())   # it never went out: try again
+
 method publish*(t: DeliveryTransport, contentTopic: string, payload: seq[byte]): string =
   var args = newJArray()
   args.add %contentTopic
@@ -207,8 +242,7 @@ method publish*(t: DeliveryTransport, contentTopic: string, payload: seq[byte]):
   # delivery's accept handshake, so hand off async. `argsStr` is held until the
   # call returns; lp_invoke_async copies the args before it does.
   let argsStr = $args
-  discard lp_invoke_async(t.client, "send".cstring, argsStr.cstring, t.timeoutMs,
-                          onSendResult, nil)
+  t.sendAsync(t.retry.sent(argsStr, epochTime()), argsStr)
   messageHashOf(contentTopic, payload)      # our content address (ingest dedup key)
 
 method subscribe*(t: DeliveryTransport, contentTopic: string, handler: MessageHandler) =
@@ -306,6 +340,21 @@ method poll*(t: DeliveryTransport) =
       t.lastCatchupMs = nowMs
       for topic in t.handlers.keys: t.fireCatchup(topic)
 
+  # Each send's outcome; then the refused ones whose backoff has passed go out again.
+  let now = epochTime()
+  for raw in t.sendQueue.drain():
+    if raw.len != 9: continue
+    var id = 0
+    for i in 0 ..< 8: id = id or (int(raw[i]) shl (8 * i))
+    let before = t.retry.givenUp
+    t.retry.outcome(id, accepted = raw[8] == 1, now = now)
+    if gLpDebug and raw[8] == 0:
+      stderr.writeLine("MUSTER-LP send refused #" & $id &
+                       (if t.retry.givenUp > before: ", given up" else: ", will retry"))
+  for (id, args) in t.retry.due(now):
+    if gLpDebug: stderr.writeLine("MUSTER-LP send retry #" & $id)
+    t.sendAsync(id, args)
+
   for raw in t.storeQueue.drain():
     # Parse a store response and dispatch each retained message exactly like a live
     # one — ingest dedups our own (R-2/R-4), so only genuinely-missed messages take
@@ -373,15 +422,21 @@ method nodeInfo*(t: DeliveryTransport): string {.gcsafe.} =
 
 method mixInputs*(t: DeliveryTransport): MixInputs {.gcsafe.} =
   ## The node's mix path (exo-dcc.4): the level createNode was given, the mix key the
-  ## node mounted (getNodeInfo MyMixPubKey: "" when mix is not mounted), its metrics
+  ## node mounted (getNodeInfo MixPubKey: "" when mix is not mounted), its metrics
   ## (the mix_pool_size gauge) and its connection status (Required reports Disconnected
   ## until a mix exit is ready). All local to the module, no network; asked only when a
   ## level above None was given.
   result = MixInputs(asked: t.asked, joined: t.nodeStarted == 1)
   if t.asked == "None" or t.nodeStarted != 1: return
   try:
-    let k = t.invoke("getNodeInfo", $(%*["MyMixPubKey"]))
-    if k != nil and nodeInfoOk($k): (result.pubKeyRead = true; result.pubKey = $k)
+    # "MixPubKey" since delivery 0.4.0 (logos-delivery 686d3b7); "MyMixPubKey" before it, which
+    # 0.4.0 still answers but marks deprecated
+    for id in ["MixPubKey", "MyMixPubKey"]:
+      let k = t.invoke("getNodeInfo", $(%*[id]))
+      if k != nil and nodeInfoOk($k):
+        result.pubKeyRead = true
+        result.pubKey = $k
+        break
     let m = t.invoke("getNodeInfo", $(%*["Metrics"]))
     if m != nil and nodeInfoOk($m): result.metrics = $m
     let c = t.invoke("getConnectionStatus", "[]")

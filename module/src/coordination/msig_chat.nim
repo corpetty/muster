@@ -130,9 +130,13 @@ proc applyChatPlan*(s: CoordinationSession, ks: Keystore, chat: ChatGroups, a: L
   if plan.create:
     result.convo = chat.createGroup(name, "lez-msig " & hexOf(a.createKey)[0 ..< 8] & " — members only")
     s.publishAuthored(ks, chatGroupEvent(hexOf(a.createKey), memberId(ks), result.convo))
-  for x in plan.invite:
-    try: (chat.addMember(result.convo, x); result.done.add "invite " & x)
-    except CatchableError as e: result.failed.add "invite " & x & ": " & e.msg
+  # every invite in one commit: the module refuses a second while one is pending
+  if plan.invite.len > 0:
+    try:
+      chat.addMembers(result.convo, plan.invite)
+      for x in plan.invite: result.done.add "invite " & x
+    except CatchableError as e:
+      for x in plan.invite: result.failed.add "invite " & x & ": " & e.msg
   for x in plan.remove:
     try: (chat.removeMember(result.convo, x); result.done.add "remove " & x)
     except CatchableError as e: result.failed.add "remove " & x & ": " & e.msg

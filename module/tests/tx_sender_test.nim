@@ -117,6 +117,10 @@ block:
   doAssert s.state == ssAwaiting and not s.final and s.hash == ""
   s = parseSendStatus(%*{"ok": true, "status": "awaitingApproval", "final": false, "blocked": true})
   doAssert s.state == ssAwaiting and s.blocked
+  # tx_sender 0.2.0 holds a send while the account's wallet is locked (exo-7a3.5): held, not failed
+  s = parseSendStatus(%*{"ok": true, "status": "awaitingApproval", "final": false, "locked": true,
+                         "code": "locked", "reason": "the wallet is locked"})
+  doAssert s.state == ssAwaiting and s.locked and not s.final and s.reason == "the wallet is locked"
   s = parseSendStatus(%*{"ok": true, "status": "broadcasting", "final": false})
   doAssert s.state == ssBroadcasting
   s = parseSendStatus(%*{"ok": true, "status": "broadcast", "final": true, "hashes": [h], "hash": h})
@@ -158,5 +162,14 @@ block:
   b.update("snd_2", parseSendStatus(%*{"ok": true, "status": "rejected", "final": true}))
   doAssert b.view()[1]["state"].getStr() == "rejected"
   doAssert b.hashOf("snd_2") == ""
+  b.add("snd_3", "ksh_3", "intent-c", "p3", "Pay")
+  b.update("snd_3", parseSendStatus(%*{"ok": true, "status": "awaitingApproval", "final": false, "locked": true}))
+  doAssert b.view()[2]["state"].getStr() == "locked", "a send held by a locked wallet shows as locked"
+  b.update("snd_3", parseSendStatus(%*{"ok": true, "status": "awaitingApproval", "final": false}))
+  doAssert b.view()[2]["state"].getStr() == "waiting", "once unlocked it waits for approval again"
+  # a send refused outright because the wallet is locked says what to do
+  doAssert "Unlock your wallet" in sendRefusal(%*{"ok": false, "code": "locked", "error": "Wallet locked."})
+  doAssert sendRefusal(%*{"ok": false, "code": "unavailable", "error": "No route."}) == "No route."
+  doAssert sendRefusal(%*{"ok": false}) == "tx_sender_module refused the send"
 
 echo "tx_sender_test: ok"

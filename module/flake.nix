@@ -57,10 +57,9 @@
     # and its own store catch-up keeps to the store's 24 h query limit, where v0.3.0's
     # is refused on every first launch (exo-dcc.12). Mapped to the module name
     # `delivery_module` below so metadata.json#dependencies resolves it into the host
-    # module set. v0.3.3 since Muster 0.3.3: Logos Official also
-    # publishes it as delivery_module 0.4.0 (the same code, released under both numbers), which
-    # Basecamp installs by default, so metadata.json accepts >=0.3.2.
-    logos-delivery-module.url = "github:logos-co/logos-delivery-module/v0.3.3";
+    # module set. 0.4.0 since Muster 0.7.0 (exo-7a3.5), the release Basecamp 0.4.0's catalog
+    # serves (acfe102, logos-delivery v0.40): it needs rln_module, the RLN modules renamed.
+    logos-delivery-module.url = "github:logos-co/logos-delivery-module/acfe1027050fd5eb9e6283daec77ba41634a5473";
     # The Logos Execution Zone wallet (P-L3): muster_module calls lez_core over lp_*
     # (src/wallet/lez_lp.nim) to send assets on the zone. lez_core 0.5.0, LEZ 0.3.0
     # (b89e5d2, exo-eb6.4): the testnet runs v0.3.0 since 2026-09-30, and 0.5.0 drops the
@@ -69,26 +68,29 @@
     lez_core.url = "github:logos-blockchain/logos-execution-zone-module/b89e5d24df5babc2490d2e5d47756fb1f33435dd";
     # The official EVM keystore (exo-149): muster_module reads its accounts and requests
     # signatures from it over lp_* (src/wallet/keystore_probe.nim). Pinned to the commit
-    # Basecamp 0.3.1's default catalog released as keystore_module 0.1.0 (tag
-    # keystore_module-v0.1.0 in logos-co/logos-modules-release); mapped to the module
-    # name `keystore_module` below.
-    logos-evm-keystore-module.url = "github:logos-co/logos-evm-keystore-module/2318c679e2b7176967bd45052f3d64b2a8b06931";
+    # Basecamp 0.4.0's catalog released as keystore_module 0.2.1 (logos-modules-release's
+    # submodule); mapped to the module name `keystore_module` below.
+    logos-evm-keystore-module.url = "github:logos-co/logos-evm-keystore-module/de0b8a11634cd5b88085c1a21ccfc5a0e9d3cac3";
     # The platform's EVM RPC (exo-d4d.3): muster_module reads the person's chains through it
-    # over lp_* (src/wallet/eth_rpc_lp.nim). Pinned to the commit Basecamp 0.3.1's default
-    # catalog released as eth_rpc_module 0.1.0; mapped to the module name `eth_rpc_module`.
-    logos-evm-eth-rpc-module.url = "github:logos-co/logos-evm-eth-rpc-module/42cc465e0cbd748117a0af0cf983404348683335";
+    # over lp_* (src/wallet/eth_rpc_lp.nim). Pinned to the commit Basecamp 0.4.0's catalog
+    # released as eth_rpc_module 0.2.0; mapped to the module name `eth_rpc_module`.
+    logos-evm-eth-rpc-module.url = "github:logos-co/logos-evm-eth-rpc-module/9590ff37ab4a93f579fb71a3de35cff9139633ac";
     # The platform's one EVM sender (exo-d4d.5): muster pays a share through it over lp_*
-    # (src/wallet/tx_sender_lp.nim). The catalog's tx_sender_module 0.1.0.
-    logos-evm-tx-sender-module.url = "github:logos-co/logos-evm-tx-sender-module/7cd2fead60a78ac9ac8a4337fd9f01e1ab5515e2";
+    # (src/wallet/tx_sender_lp.nim). The catalog's tx_sender_module 0.2.0.
+    logos-evm-tx-sender-module.url = "github:logos-co/logos-evm-tx-sender-module/f1754c3b13c7c580ee449116ba8982ca193e114d";
+    # The signer manager (exo-7a3.5): since the 0.2.x wallet modules muster asks it, not
+    # keystore_module, for signing approvals (src/wallet/keystore_probe.nim); the Signer shows
+    # only its requests. tx_sender_module 0.2.0 needs it too. The catalog's 0.2.1.
+    logos-signer-manager-module.url = "github:logos-co/logos-signer-manager-module/152c96d185f4b31d11485e5b0dca4b6266615e57";
     # The Monero wallet's coordinator (exo-dcc.1): muster calls it over lp_* for XMR
     # payment requests. An OPTIONAL dependency (metadata.json#optional_dependencies): a
     # missing or failing Monero stack never fails Muster's load, and Basecamp 0.3.2 starts
-    # it with Muster once installed. Pinned to the commit Basecamp's default catalog
-    # released as monero_wallet_backend 0.1.0; mapped to the module name below. This
+    # it with Muster once installed. Pinned to the commit Basecamp 0.4.0's catalog
+    # released as monero_wallet_backend 0.2.0; mapped to the module name below. This
     # builder ignores optional_dependencies (no typed wrapper; muster calls it raw), so the
     # pin records the contract muster targets and is ready for a builder that reads them.
     # The standalone runner does not bundle the Monero stack (ui/flake.nix).
-    logos-monero-wallet-backend.url = "github:logos-co/logos-monero-wallet-backend/769098441db339f7541ba8804722ae3f20614309";
+    logos-monero-wallet-backend.url = "github:logos-co/logos-monero-wallet-backend/34f2c86decec60d93df230653d2957f8432e74ee";
     # The host's module registry (exo-dcc.11): readiness asks modules_state.module_record
     # whether a module is installed, starting or running (coordination/module_registry.nim).
     # Under `--access-policy enforce` Basecamp refuses a callee muster does not declare, so
@@ -136,6 +138,7 @@
           configFile = ./metadata.json;
           flakeInputs = { delivery_module = deliveryForModule; lez_core = inputs.lez_core;
                          keystore_module = inputs.logos-evm-keystore-module;
+                         signer_manager_module = inputs.logos-signer-manager-module;
                          eth_rpc_module = inputs.logos-evm-eth-rpc-module;
                          tx_sender_module = inputs.logos-evm-tx-sender-module;
                          monero_wallet_backend = inputs.logos-monero-wallet-backend;

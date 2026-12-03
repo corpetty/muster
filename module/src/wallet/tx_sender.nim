@@ -7,7 +7,7 @@
 ## device's one sender, with its one nonce ledger: prepare prices a bundle, send registers one
 ## keystore approval (a person types the vault password in the signer), and send_status IS
 ## the broadcast: the first poll after the approval sends each call and takes its hash. Its
-## contract is logos-evm-tx-sender-module@7cd2fead README §The contract.
+## contract is logos-evm-tx-sender-module@f1754c3b (0.2.0) README §The contract.
 ##
 ## Invariant 1 here: the call is derived from the agreed transfer (never supplied), and the
 ## legs prepare answers must be exactly that call, or nothing is sent.
@@ -34,6 +34,7 @@ type
     status*: string    ## the sender's own word
     final*: bool
     blocked*: bool     ## held by the verified-proxy gate, not failed
+    locked*: bool      ## held while the account's wallet is locked (tx_sender 0.2.0), not failed
     hash*: string      ## the last call's hash, "" until one left
     reason*: string
     neverSent*: bool   ## ended with nothing broadcast: it can never land
@@ -160,6 +161,7 @@ proc parseSendStatus*(j: JsonNode): SendStatus =
   result.status = j{"status"}.getStr("")
   result.final = j{"final"}.getBool(false)
   result.blocked = j{"blocked"}.getBool(false)
+  result.locked = j{"locked"}.getBool(false)
   result.reason = j{"reason"}.getStr("")
   result.hash = j{"hash"}.getStr("")
   if result.hash.len == 0 and j{"hashes"} != nil and j["hashes"].kind == JArray and j["hashes"].len > 0:
@@ -172,6 +174,15 @@ proc parseSendStatus*(j: JsonNode): SendStatus =
     of "rejected", "cancelled", "failed": ssEnded
     else: ssAwaiting
   result.neverSent = result.state == ssEnded and result.hash.len == 0
+
+proc sendRefusal*(sent: JsonNode): string =
+  ## What a refused `send` tells the person. tx_sender 0.2.0 refuses with code "locked" while
+  ## the account's wallet is locked (its history is sealed under the wallet key).
+  if sent != nil and sent.kind == JObject and sent{"code"}.getStr() == "locked":
+    return "Unlock your wallet in the Logos Signer, then pay again (" &
+           sent{"error"}.getStr("the wallet is locked") & ")"
+  if sent != nil and sent.kind == JObject: sent{"error"}.getStr("tx_sender_module refused the send")
+  else: "tx_sender_module refused the send"
 
 proc markerOf*(requestId: string): string = MarkerPrefix & requestId
 proc requestOfMarker*(tx: string): string =
@@ -200,7 +211,7 @@ proc view*(b: SendBook): JsonNode =
   result = newJArray()
   for s in b.sends.values:
     let state = case s.st.state
-      of ssAwaiting: "waiting"
+      of ssAwaiting: (if s.st.locked: "locked" else: "waiting")
       of ssBroadcasting, ssBroadcast: "approved"
       of ssStuck: "stuck"
       of ssEnded: (if s.st.status.len > 0: s.st.status else: "failed")

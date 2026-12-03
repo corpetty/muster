@@ -41,7 +41,8 @@ block receiptsAndCap:
 
 block transitions:
   var r: SignRequests
-  for (st, reason, want) in [("offered", "", ssWaiting), ("rendered", "", ssShown),
+  # "signing": signer_manager_module approved and its signer is still working (0.2.x)
+  for (st, reason, want) in [("offered", "", ssWaiting), ("rendered", "", ssShown), ("signing", "", ssShown),
                              ("settled", "approved", ssApproved), ("settled", "rejected", ssRejected),
                              ("settled", "expired_no_ack", ssExpired), ("settled", "cancelled", ssCancelled)]:
     let hd = "ksh_" & st & reason
