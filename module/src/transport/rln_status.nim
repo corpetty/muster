@@ -14,16 +14,16 @@ import std/[json, strutils]
 const
   RlnPreset* = "logos.test"
     ## the one built-in delivery preset with RLN on
-  LogosTestRegistry* = "logos:testnet:fd322d32a46ddf57eece9db8d68e9b722262d1f770760fca63b8cb9e7775b971"
-    ## that preset's registry: the registration program's config account, CAIP-10. Since
-    ## delivery v0.3.3 (the same code as its withdrawn 0.4.0) it is on the LEZ v0.3.1
-    ## testnet; a membership in the previous registry (logos:testnet:841312e9…c893)
-    ## does not carry over
+  LogosTestRegistry* = "logos:testnet:e72240617cdefc92c4f7ec302bbc0127e74ea426ec5680fcea4ba3058071c834"
+    ## that preset's relay registry: the registration program's config account, CAIP-10.
+    ## Since delivery 0.4.0 (acfe102, src/rln_presets.cpp) it is on the LEZ v0.4 testnet,
+    ## beside a second registry for Mix; a membership in an earlier registry
+    ## (logos:testnet:fd322d32…b971, delivery v0.3.3) does not carry over
   RlnIdentifierHex* = "5e269b6a19fce081f5808b13442dcbc3522197638dd38df5a28bc4e55236b977"
     ## sha256("rln/logos-delivery/v0.0.1"), delivery's application scope
   RegistryZone* = "testnet.lez.logos.co"
-    ## the registry's LEZ zone (delivery v0.3.3; before it, a zone of its own at
-    ## 209.38.241.182:3240)
+    ## the registry's LEZ zone (LEZ v0.4 since delivery 0.4.0; before v0.3.3, a zone of its
+    ## own at 209.38.241.182:3240)
   FundingNative* = "200000000"
     ## what delivery's guide asks a payer to hold: the price plus a fee reserve
     ## (about 1.8e8 at base fee 8, most of it refunded)
@@ -37,9 +37,9 @@ type
     preset*: string        ## the delivery config's preset ("" for a hand-written config)
     node*: string          ## delivery rlnState: Disabled | Initializing | Ready | Failed; "" = no node
     nodeMessage*: string   ## the reason, when Failed
-    wallet*: JsonNode      ## liblogos_lez_rln_module.wallet_status; nil = unread
-    balance*: JsonNode     ## liblogos_lez_rln_module.get_native_balance(payer); nil = unread
-    membership*: JsonNode  ## liblogos_rln_module.get_membership_state; nil = unread
+    wallet*: JsonNode      ## rln_lez_module.wallet_status; nil = unread
+    balance*: JsonNode     ## rln_lez_module.get_native_balance(payer); nil = unread
+    membership*: JsonNode  ## rln_module.get_membership_state; nil = unread
 
 proc presetOf*(cfgJson: string): string =
   ## The preset a delivery config names, "" when it names none or is not JSON.

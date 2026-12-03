@@ -993,6 +993,18 @@ Item {
         });
     }
 
+    // A send tx_sender holds because the account's wallet is locked (0.2.x, exo-7a3.5): the
+    // Logos Signer unlocks wallets (wallets.unlock); the send goes out once it is unlocked.
+    function unlockWallet() {
+        root.signerNote = qsTr("Your wallet is locked: unlock it in the Logos Signer, and the payment goes out.");
+        if (!root.canRaiseIntents) return;
+        logos.request("wallets.unlock", {}, function (res) {
+            var e = String((res && res.error) || "");
+            if (e === "unavailable" || e === "cancelled")
+                root.signerNote = qsTr("No Logos Signer answered: install or open it (evm_signer_ui), then unlock your wallet there.");
+        });
+    }
+
     // Install what a proposal needs (exo-dcc.10). A card or the proposal form asks
     // Basecamp's Package Manager to open on a package (packages.install); the person
     // confirms in Basecamp's own install dialog. Muster installs nothing. An ok answer
@@ -1158,6 +1170,15 @@ Item {
         var open = 0;
         for (var i = 0; i < rs.length; i++) {
             var r = rs[i];
+            if (r.state === "locked") {
+                open++;
+                var key = "unlock:" + r.handle;
+                if (!root.escorted[key]) {
+                    var mu = Object.assign({}, root.escorted); mu[key] = true; root.escorted = mu;
+                    root.unlockWallet();
+                }
+                continue;
+            }
             var waiting = r.state === "waiting" || r.state === "shown";
             if (waiting) open++;
             // "shown" too: in Basecamp the Signer keeps running once opened, so it renders a
@@ -1179,7 +1200,7 @@ Item {
     Timer {
         // reading keystore_requests advances them; while any waits, read every 1.5 s, else
         // every 5 s so a request made elsewhere (Settings' account link) is still escorted
-        interval: (root.keystoreRequests.requests || []).some(function (r) { return r.state === "waiting" || r.state === "shown"; }) ? 1500 : 5000
+        interval: (root.keystoreRequests.requests || []).some(function (r) { return r.state === "waiting" || r.state === "shown" || r.state === "locked"; }) ? 1500 : 5000
         repeat: true
         running: root.ready && root.backend !== null
         onTriggered: root.backend.loadKeystoreRequests()

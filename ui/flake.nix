@@ -41,38 +41,27 @@
     logos-basecamp.url = "github:logos-co/logos-basecamp/4ae39f36da61b9b0dda3d0ac3aecaf1eba73f40c";
     # The real transport (P3): muster_module depends on delivery_module (it calls it
     # over the lp_* ABI to boot delivery's Waku node and carry the sealed room
-    # frames). It must therefore be in the standalone runner's module set, so
-    # coordinate_join's lp_client_create("delivery_module") resolves. v0.3.x is
-    # Testnet v0.3's (exo-eb6.1): logos.dev is cluster 3 there, and logos.test needs
-    # the RLN modules and a funded membership (exo-eb6.3). v0.3.2 (logos-delivery
-    # v0.39.1) is Basecamp 0.3.2's catalog release; its store catch-up keeps to the
-    # store's 24 h query limit, where v0.3.0's is refused on every first launch
-    # (exo-dcc.12). Same pin as module/flake.nix. Mapped to the module name
-    # `delivery_module` below. v0.3.3 since Muster 0.3.3: Logos Official also
-    # publishes it as delivery_module 0.4.0 (the same code, released under both numbers), which
-    # Basecamp installs by default, so metadata.json accepts >=0.3.2.
-    logos-delivery-module.url = "github:logos-co/logos-delivery-module/v0.3.3";
+    # frames). It must therefore be in the runner's module set, so coordinate_join's
+    # lp_client_create("delivery_module") resolves. 0.4.0 (acfe102, logos-delivery v0.40),
+    # the release Basecamp 0.4.0's catalog serves (exo-7a3.5): it requires rln_module, and its
+    # flake brings rln_module and the modules it needs into the runner by itself. Same pin as
+    # module/flake.nix. Mapped to the module name `delivery_module` below.
+    logos-delivery-module.url = "github:logos-co/logos-delivery-module/acfe1027050fd5eb9e6283daec77ba41634a5473";
     # The LEZ wallet (P-L3): muster_module calls lez_core over lp_* to send assets on
-    # the zone, so it must be in the standalone runner's module set for
-    # lp_client_create("lez_core") to resolve. lez_core 0.5.0, LEZ 0.3.0 (b89e5d2,
-    # exo-eb6.4); the demo/ speed build keeps its own older pin.
+    # the zone, so it must be in the runner's module set for lp_client_create("lez_core")
+    # to resolve. lez_core 0.5.0, LEZ 0.3.0 (b89e5d2, exo-eb6.4): lez_core 0.8.0 is LEZ
+    # v0.4.1, a migration of its own (exo-ca2). The demo/ speed build keeps its own older pin.
     lez_core.url = "github:logos-blockchain/logos-execution-zone-module/b89e5d24df5babc2490d2e5d47756fb1f33435dd";
-    # The official EVM keystore (exo-149): muster_module calls keystore_module over lp_*,
-    # so it must be in the standalone runner's module set. Same pin as module/flake.nix
-    # (Basecamp 0.3.1's catalog release, keystore_module 0.1.0). muster_ui does not call it.
-    logos-evm-keystore-module.url = "github:logos-co/logos-evm-keystore-module/2318c679e2b7176967bd45052f3d64b2a8b06931";
-    # The platform's EVM RPC (exo-d4d.3): muster_module reads chains through it over lp_*, so
-    # it rides the runner's module set. Same pin as module/flake.nix (eth_rpc_module 0.1.0).
-    logos-evm-eth-rpc-module.url = "github:logos-co/logos-evm-eth-rpc-module/42cc465e0cbd748117a0af0cf983404348683335";
-    # tx_sender_module (exo-d4d.5) and fee_module, which it needs to load: the catalog's 0.1.0s.
-    logos-evm-tx-sender-module.url = "github:logos-co/logos-evm-tx-sender-module/7cd2fead60a78ac9ac8a4337fd9f01e1ab5515e2";
-    logos-evm-fee-module.url = "github:logos-co/logos-evm-fee-module/5bf49b768cf178d2e8c58267f17822060f813fbf";
-    # The RLN modules a delivery v0.3 node on logos.test needs (exo-eb6.3 R1). The packages
-    # are delivery v0.3.3's own re-exports, so their versions are the ones it was built
-    # against (liblogos_rln_module 0.12.0, liblogos_lez_rln_module 5.1.0); this pins only
-    # their LIDL contracts, at the same rev (logos-rln-modules a814e7f), for the code
-    # generator.
-    logos-rln-modules = { url = "github:logos-co/logos-rln-modules/a814e7feda974a16eaa5dd50667b8fd843177f0e"; flake = false; };
+    # The platform's EVM wallet modules, at the 0.2.x line Basecamp 0.4.0's catalog serves
+    # (exo-7a3.5); same pins as module/flake.nix. muster_module calls keystore_module (accounts),
+    # signer_manager_module (signing approvals), eth_rpc_module (chains) and tx_sender_module
+    # (sends) over lp_*, so they ride the runner's module set; fee_module is tx_sender's.
+    # muster_ui calls none of them.
+    logos-evm-keystore-module.url = "github:logos-co/logos-evm-keystore-module/de0b8a11634cd5b88085c1a21ccfc5a0e9d3cac3";
+    logos-signer-manager-module.url = "github:logos-co/logos-signer-manager-module/152c96d185f4b31d11485e5b0dca4b6266615e57";
+    logos-evm-eth-rpc-module.url = "github:logos-co/logos-evm-eth-rpc-module/9590ff37ab4a93f579fb71a3de35cff9139633ac";
+    logos-evm-tx-sender-module.url = "github:logos-co/logos-evm-tx-sender-module/f1754c3b13c7c580ee449116ba8982ca193e114d";
+    logos-evm-fee-module.url = "github:logos-co/logos-evm-fee-module/f2065e787eebcd7fa49f6cf6ab1dc39457cba981";
     # Logos Storage (exo-4d0, FileShare): muster_module uploads and fetches a room's sealed
     # blobs through storage_module over lp_*, so it rides the runner's module set. Basecamp
     # 0.3.2 bundles the same 3.0.2 (7548f41). Same pin as module/flake.nix; muster_ui does
@@ -125,20 +114,6 @@
               '';
           }) d.packages;
         };
-      # The RLN modules as this builder sees them (exo-eb6.3 R1). The runner's host predates
-      # `optional_dependencies`, the way delivery v0.3.0 declares them, so it would never
-      # load them for delivery; muster declares them itself instead. Each is delivery's
-      # re-exported .lgx, plus its contract from logos-rln-modules for the generator.
-      rlnModule = name: lidlPath: {
-        packages = builtins.mapAttrs (system: ps: {
-          lgx = ps."${name}-lgx";
-          lidl = (import logos-module-builder.inputs.nixpkgs { inherit system; }).runCommand
-            "${name}-lidl-for-muster-ui" { } ''
-              mkdir -p $out
-              cp ${inputs.logos-rln-modules}/${lidlPath} $out/${name}.lidl
-            '';
-        }) inputs.logos-delivery-module.packages;
-      };
       # metadata.json#dependencies = ["muster_module", …], resolved from the input of the
       # same name so the generated modules().muster_module client is typed, and so
       # muster_module is bundled into the runner's module set. delivery_module is
@@ -149,11 +124,10 @@
         delivery_module = deliveryForUi;
         lez_core = inputs.lez_core;
         keystore_module = inputs.logos-evm-keystore-module;
+        signer_manager_module = inputs.logos-signer-manager-module;
         eth_rpc_module = inputs.logos-evm-eth-rpc-module;
         tx_sender_module = inputs.logos-evm-tx-sender-module;
         fee_module = inputs.logos-evm-fee-module;
-        liblogos_rln_module = rlnModule "liblogos_rln_module" "logos-rln-module/rust-lib/liblogos_rln_module.lidl";
-        liblogos_lez_rln_module = rlnModule "liblogos_lez_rln_module" "logos-lez-rln-module/rust-lib/liblogos_lez_rln_module.lidl";
         storage_module = storageForUi;
       } // inputs;
       uiWith = configFile: logos-module-builder.lib.mkLogosQmlModule {

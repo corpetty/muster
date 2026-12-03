@@ -113,7 +113,7 @@ proc sendThroughPlatform(s: EvmPartSeam, t: PartTransfer): tuple[ok: bool, tx, d
   if mismatch.len > 0: return (false, "", mismatch)
   let sent = senderCall("send", %*[$req])
   if sent == nil: return (false, "", "tx_sender_module did not answer send")
-  if not sent{"ok"}.getBool(false): return (false, "", sent{"error"}.getStr("tx_sender_module refused the send"))
+  if not sent{"ok"}.getBool(false): return (false, "", sendRefusal(sent))
   let rid = sent{"requestId"}.getStr()
   if rid.len == 0: return (false, "", "tx_sender_module answered no request id")
   sendBook.add(rid, sent{"handle"}.getStr(), s.noteIntent, s.notePart, purpose)

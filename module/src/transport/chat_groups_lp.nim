@@ -75,9 +75,10 @@ method createGroup*(c: LpChatGroups, name, desc: string): string =
   c.init()
   value("create_group_conversation", c.call("create_group_conversation", %*[name, desc])).getStr()
 
-method addMember*(c: LpChatGroups, convo, address: string) =
+method addMembers*(c: LpChatGroups, convo: string, addresses: seq[string]) =
+  ## chat_module 0.4.0's `add_group_members(convo_id, peer_addresses)`, one commit for many.
   c.init()
-  discard value("add_group_member", c.call("add_group_member", %*[convo, address]))
+  discard value("add_group_members", c.call("add_group_members", %*[convo, addresses]))
 
 method removeMember*(c: LpChatGroups, convo, address: string) =
   c.init()

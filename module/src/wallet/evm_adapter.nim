@@ -137,7 +137,7 @@ proc submitThroughPlatform(a: EvmAdapter, tx: PreparedTx, pj: JsonNode, value: U
   let sent = senderCall("send", %*[$req])
   if sent == nil: raise newException(WalletError, "tx_sender_module did not answer send")
   if not sent{"ok"}.getBool(false):
-    raise newException(WalletError, sent{"error"}.getStr("tx_sender_module refused the send"))
+    raise newException(WalletError, sendRefusal(sent))
   let rid = sent{"requestId"}.getStr()
   if rid.len == 0: raise newException(WalletError, "tx_sender_module answered no request id")
   sendBook.add(rid, sent{"handle"}.getStr(), pj{"meta"}{"muster"}{"intent"}.getStr(""), "", purpose)

@@ -6,13 +6,14 @@
 ## binding behind `ConversationCrypto` reaches parity. Members read and write the group in the
 ## platform's chat app; muster only provisions it and keeps its roster (coordination/msig_chat.nim).
 ##
-## What the module does that the planner relies on (chat_module.lidl at logos-chat-module b53abd6,
-## plus `remove_group_member`, which the module does not expose yet; see
+## What the module does that the planner relies on (chat_module.lidl at logos-chat-module 2d1bb98,
+## chat_module 0.4.0, plus `remove_group_member`, which the module does not expose yet; see
 ## docs/labbook/chat-module-binding.md):
-##   * a member is an ACCOUNT ADDRESS, and each `init` is a new installation with a new address, so
-##     an address is good for one session of one member's client;
-##   * a group is created with only its creator; members are invited (an MLS commit applied about
-##     two minutes later) and removed the same way; a member cannot remove itself;
+##   * a member is an ACCOUNT ADDRESS. Since 0.4.0 an installation keeps one address across
+##     restarts; the planner still treats an address as good for one session, which stays correct;
+##   * a group is created with only its creator; members are invited in one commit for many
+##     (`add_group_members`, an MLS commit applied about two minutes later; a second invite while
+##     one is pending is refused) and removed one at a time; a member cannot remove itself;
 ##   * the roster lists committed members, then invites this instance sent and has not applied.
 
 import std/[tables, sequtils]
@@ -33,8 +34,9 @@ method address*(c: ChatGroups): string {.base.} =
 method createGroup*(c: ChatGroups, name, desc: string): string {.base.} =
   ## A new group with this installation as its only member; its conversation id.
   raise newException(ChatError, "ChatGroups.createGroup is abstract")
-method addMember*(c: ChatGroups, convo, address: string) {.base.} =
-  raise newException(ChatError, "ChatGroups.addMember is abstract")
+method addMembers*(c: ChatGroups, convo: string, addresses: seq[string]) {.base.} =
+  ## Invite every address in one commit.
+  raise newException(ChatError, "ChatGroups.addMembers is abstract")
 method removeMember*(c: ChatGroups, convo, address: string) {.base.} =
   raise newException(ChatError, "ChatGroups.removeMember is abstract")
 method members*(c: ChatGroups, convo: string): seq[ChatMember] {.base.} =
@@ -62,9 +64,10 @@ method createGroup*(c: FakeChatGroups, name, desc: string): string =
 proc mustHold(c: FakeChatGroups, convo: string) =
   if convo notin c.world.groups or c.me notin c.world.groups[convo]:
     raise newException(ChatError, "unknown conversation " & convo)
-method addMember*(c: FakeChatGroups, convo, address: string) =
+method addMembers*(c: FakeChatGroups, convo: string, addresses: seq[string]) =
   c.mustHold(convo)
-  if address notin c.world.groups[convo]: c.world.groups[convo].add address
+  for address in addresses:
+    if address notin c.world.groups[convo]: c.world.groups[convo].add address
 method removeMember*(c: FakeChatGroups, convo, address: string) =
   c.mustHold(convo)
   if address == c.me: raise newException(ChatError, "a member cannot remove itself")

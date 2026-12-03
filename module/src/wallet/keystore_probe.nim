@@ -28,6 +28,7 @@ type
     lastAt: float
   KeystoreProbe* = ref object
     client: ptr LpClient
+    approver: ptr LpClient    ## signer_manager_module: where approvals are asked (0.2.x)
     identity, accounts, labels, wallets: AsyncRead
 
 proc onRead(ok: cint, json: cstring, userData: pointer) {.cdecl, gcsafe.} =
@@ -81,6 +82,10 @@ proc read*(p: KeystoreProbe): KeystoreInputs =
                  labels: p.labels.current(now), wallets: p.wallets.current(now))
 
 # ── signing requests (exo-149.2 K2) ──────────────────────────────────────────────
+# Asked of signer_manager_module, not keystore_module (exo-7a3.5): since the 0.2.x wallet
+# modules the Signer (evm_signer_ui 0.2.1) shows only the manager's requests, and the
+# manager holds the approval roles keystore_module had, with the same five methods and
+# shapes. keystore_module 0.2.1 still answers request_approval, but nothing shows it.
 # request_approval answers at once with {handle, receipt}, so it is asked directly with a
 # short budget. approval_status / fetch_result can wait behind a human's approve (scrypt
 # runs inside it), so they go out async: at most one call in flight per request, its reply
@@ -103,11 +108,18 @@ var ios: Table[string, RequestIo]
 
 proc discardReply(ok: cint, json: cstring, userData: pointer) {.cdecl, gcsafe.} = discard
 
+proc approverReached(p: KeystoreProbe): bool =
+  ## Created on first use, origin muster_module, as the keystore client is.
+  if p.approver == nil:
+    p.approver = lp_client_create(SignerManagerModule.cstring, Ours.cstring, nil, nil)
+  p.approver != nil
+
 proc requestApproval*(p: KeystoreProbe, intentJson: string): JsonNode =
-  ## {ok, handle, receipt, state} or {ok:false, error}; nil when keystore_module did not answer.
-  if not p.reached(): return nil
+  ## {ok, handle, receipt, state} or {ok:false, error}; nil when signer_manager_module did not
+  ## answer.
+  if not p.approverReached(): return nil
   var res, err: cstring
-  let rc = lp_invoke(p.client, "request_approval", ($(%*[intentJson])).cstring, RequestMs,
+  let rc = lp_invoke(p.approver, "request_approval", ($(%*[intentJson])).cstring, RequestMs,
                      addr res, addr err)
   defer:
     if res != nil: lp_string_free(res)
@@ -118,7 +130,7 @@ proc requestApproval*(p: KeystoreProbe, intentJson: string): JsonNode =
 proc fireOp*(p: KeystoreProbe, op, handle, receipt: string) =
   ## Send approval_status ("status") or fetch_result ("fetch") for one request, unless a
   ## call for it is already in flight. The reply lands in that request's queue.
-  if not p.reached(): return
+  if not p.approverReached(): return
   var io = ios.getOrDefault(handle)
   if io == nil:
     io = RequestIo()
@@ -127,7 +139,7 @@ proc fireOp*(p: KeystoreProbe, op, handle, receipt: string) =
     ios[handle] = io
   if io.op.len > 0: return
   let meth = (if op == "fetch": "fetch_result" else: "approval_status")
-  if lp_invoke_async(p.client, meth.cstring, ($(%*[handle, receipt])).cstring, PollMs,
+  if lp_invoke_async(p.approver, meth.cstring, ($(%*[handle, receipt])).cstring, PollMs,
                      onRead, addr io.q) == LP_OK:
     io.op = op
     io.sentAt = epochTime()
@@ -149,8 +161,8 @@ proc drainOps*(p: KeystoreProbe): seq[KeystoreReply] =
 
 proc fireAndForget*(p: KeystoreProbe, meth, handle, receipt: string) =
   ## ack_result / cancel_approval: nothing waits on the answer.
-  if p.reached():
-    discard lp_invoke_async(p.client, meth.cstring, ($(%*[handle, receipt])).cstring, PollMs,
+  if p.approverReached():
+    discard lp_invoke_async(p.approver, meth.cstring, ($(%*[handle, receipt])).cstring, PollMs,
                             discardReply, nil)
 
 proc dropIo*(handle: string) =

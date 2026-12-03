@@ -15,8 +15,10 @@ import ./inbound_queue
 import ./rln_status
 
 const
-  LezRlnModule = "liblogos_lez_rln_module"
-  RlnModule = "liblogos_rln_module"
+  LezRlnModule = "rln_lez_module"
+    ## since delivery 0.4.0 (exo-7a3.5); liblogos_lez_rln_module before, same methods
+  RlnModule = "rln_module"
+    ## since delivery 0.4.0; liblogos_rln_module before, same methods
   SyncMs = 2000.cint            ## wallet_status: local, answers at once
   AsyncMs = 75_000.cint         ## a chain read: the RLN module's own budget is 70 s
   WalletEveryS = 5.0
