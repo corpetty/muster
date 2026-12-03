@@ -112,27 +112,6 @@ method balance*(a: LezAdapter, account: Account, asset: AssetId): Amount =
     raise newException(WalletError, "LEZ balance unavailable for " & account.id)
   amount(asset, raw)
 
-const LezPublicFeeCap = "134400000"
-  ## What lez_core declares as a public transaction's max_fee on LEZ v0.3: the LEZ wallet's
-  ## max_fee_for(DEFAULT_GAS_LIMIT) = (2_000_000 + 100_000) × 64 (lez/wallet/src/lib.rs @
-  ## v0.3.0; the same value lez/tx.nim's defaultFee declares, held to LEZ's own vectors)
-
-method estimateFee*(a: LezAdapter, frm: Account, to: string, amt: Amount): FeeEstimate =
-  ## LEZ v0.3 (exo-eb6.4): a privacy-preserving transaction — a shield, a deshield, a
-  ## private transfer — carries no fee field and pays none ("fee-exempt under the interim
-  ## policy", the sequencer's fees.rs). Its cost is the proof, minutes of the sender's own
-  ## machine, so the note says so (a job, not an interaction; see the labbook). A public
-  ## transfer pays a fee, declared up to the cap and the rest refunded: a plain transfer
-  ## paid 2_968 base units on a local v0.3 zone.
-  let shielded = frm.form == afShielded or to.startsWith("priv:")
-  if shielded:
-    FeeEstimate(fee: amount(a.native, "0"),
-                note: "fee-exempt on LEZ v0.3; the cost is the proof — proving takes minutes")
-  else:
-    FeeEstimate(fee: amount(a.native, LezPublicFeeCap),
-                note: "public transfer fee: at most " & LezPublicFeeCap &
-                      " base units, the unused part refunded (a plain transfer pays a few thousand)")
-
 # The `to` convention: a public destination is a plain account id; a SHIELDED
 # destination is "priv:<npk>:<vpk>" — the recipient's key node, since a shielded send
 # addresses a key node, not an id (the module invents the identifier). The RAIL is the
@@ -155,6 +134,22 @@ proc railFor(frm: Account, to: string): tuple[form: TransferForm, seamTo: string
     elif srcShielded and not destShielded:   tfDeshield
     else:                                    tfPrivate
   (form, seamTo)
+
+method estimateFee*(a: LezAdapter, frm: Account, to: string, amt: Amount): FeeEstimate =
+  ## LEZ v0.4 (lez_core 0.8.0, exo-7a3.11): every rail pays a fee, priced by the wallet's
+  ## own dry run (no proof, nothing sent). A public transfer declares a max_fee; a shield,
+  ## a deshield or a private transfer pays from inside its proof, out of a reserve. What the
+  ## fee does not use is refunded. A transfer that cannot be priced raises, never a zero.
+  let r = railFor(frm, to)
+  let q = a.core.quoteFee(r.form, frm.id, r.seamTo, amt.raw)
+  if not q.ok:
+    raise newException(WalletError, "could not price this LEZ transfer: " & q.error)
+  let held = (if q.held.len > 0: q.held else: q.fee)
+  let proved = r.form != tfPublic
+  FeeEstimate(fee: amount(a.native, q.fee),
+              note: (if proved: "paid from inside the proof: " & held & " base units held, the rest refunded; " &
+                                "the proof itself takes minutes of this machine"
+                     else: "public transfer fee: " & held & " base units declared at most, the rest refunded"))
 
 method prepareTransfer*(a: LezAdapter, frm: Account, to: string, amt: Amount): PreparedTx =
   ## Build (not submit) — so the transfer is reviewable before it's signed/proved. The
@@ -327,6 +322,15 @@ proc provision*(a: LezAdapter, ks: Keystore): tuple[account, state, detail: stri
     if acc.form == afPublic: pub = acc
   let (s, d) = a.lezStatusOf("1")
   if s == "missing":
+    # LEZ v0.4 admits an account no one has used only with its initial key, so a sender
+    # needs both (the CLI's --to-initial-key; exo-7a3.11). The zone has no faucet.
+    let k = a.core.initialKey(pub.id)
     return (pub.id, s, "no native LEZ yet: send some to " & pub.id &
-            " from an account that holds it (LEZ v0.3 has no faucet)")
+            (if k.len > 0: " with its initial key " & k else: "") &
+            " from an account that holds it (the zone has no faucet)")
   (pub.id, s, d)
+
+proc initialKeyOf*(a: LezAdapter, accountId: string): string =
+  ## A public account's initial key, which paying it while no one has used it needs (LEZ
+  ## v0.4); "" when the wallet holds none.
+  a.core.initialKey(accountId)

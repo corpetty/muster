@@ -339,6 +339,11 @@ var gXmrMsigRpc = getEnv("MUSTER_XMR_MSIG_RPC", "")
 # own default), and the lez-multisig build deployed there (logos-co/lez-multisig#45).
 const LezDeployedMultisig = "2ced3d301a4d1cd5db6cad9c428b9f3463155073f8bacf73179c6ea6536de4c7"
 var gLezRpc = getEnv("MUSTER_LEZ_RPC", "https://testnet.lez.logos.co")
+var gLezWalletRpc = getEnv("MUSTER_LEZ_WALLET_RPC", "https://testnet.lez.logos.co")
+  ## The LEZ wallet's zone (lez_core 0.8.0, LEZ v0.4.1), apart from lez-rpc since
+  ## exo-7a3.11: the multisig, FROST, quest and circle paths still speak LEZ v0.3 and are
+  ## pointed at a v0.3 zone through lez-rpc, while the wallet moved to v0.4.1. lez_core
+  ## opens its wallet once, so a change reaches it on the next launch.
 var gLezChain = getEnv("MUSTER_LEZ_CHAIN", "lez:testnet")
 var gLezProgram = getEnv("MUSTER_LEZ_MULTISIG_PROGRAM", LezDeployedMultisig)
 var gLezMsigProgram = getEnv("MUSTER_LEZ_MSIG_PROGRAM", "")   ## the lez-msig program's account id (exo-0d3); "" = none deployed
@@ -429,6 +434,7 @@ proc loadSettingsFile() =
       if j.hasKey("evmConfirmations"): gEvmConfirmations = j["evmConfirmations"].getStr()
       if j.hasKey("xmrMsigRpc"): gXmrMsigRpc = j["xmrMsigRpc"].getStr()
       if j.hasKey("lezRpc"): gLezRpc = j["lezRpc"].getStr()
+      if j.hasKey("lezWalletRpc"): gLezWalletRpc = j["lezWalletRpc"].getStr()
       if j.hasKey("lezChain"): gLezChain = j["lezChain"].getStr()
       if j.hasKey("lezMultisigProgram"): gLezProgram = j["lezMultisigProgram"].getStr()
       if j.hasKey("lezMsigProgram"): gLezMsigProgram = j["lezMsigProgram"].getStr()
@@ -467,7 +473,7 @@ proc saveSettingsFile() =
     writePrivateFile(settingsPath(), $(%*{"rpc": gRpcUrl, "delivery": gDeliveryConfig,
                                    # only a level the user chose: one from MUSTER_MIX stays the runner's
                                    "mix": (if gMixSaved: $gMix else: ""), "relayer": gRelayer,
-                                   "evmChains": gEvmChains, "evmConfirmations": gEvmConfirmations, "btcRpc": gBtcRpc, "xmrMsigRpc": gXmrMsigRpc, "lezRpc": gLezRpc, "lezChain": gLezChain,
+                                   "evmChains": gEvmChains, "evmConfirmations": gEvmConfirmations, "btcRpc": gBtcRpc, "xmrMsigRpc": gXmrMsigRpc, "lezRpc": gLezRpc, "lezWalletRpc": gLezWalletRpc, "lezChain": gLezChain,
                                    "lezMultisigProgram": gLezProgram, "lezMsigProgram": gLezMsigProgram, "lezQuestProgram": gLezQuestProgram,
                                    "keystoreBackend": gKeystoreBackend,
                                    "keystoreAccount": gKeystoreAccount,
@@ -6340,9 +6346,9 @@ proc moduleWallet(): Wallet =
           # lez/ folder 0700 and refuses one that belongs to someone else.
           let named = getEnv("MUSTER_DATA_DIR")
           let dir = (if named.len > 0: named else: context().instancePersistencePath)
-          # its wallet on this instance's zone (the lez-rpc setting), as the multisig and
-          # FROST paths are; lez_core's own default is the public testnet
-          LezCore(newLpLezCore(dir, sequencer = gLezRpc))
+          # its wallet on the wallet's zone (the lez-wallet-rpc setting, LEZ v0.4.1 since
+          # exo-7a3.11); lez_core's own default is the public testnet
+          LezCore(newLpLezCore(dir, sequencer = gLezWalletRpc))
         except CatchableError as e:
           stderr.writeLine("MUSTER-LEZ: real lez_core unavailable, using fake — " & e.msg)
           LezCore(newFakeLezCore())
@@ -6576,7 +6582,12 @@ proc musterWalletLezSetup(): string =
   if gLez == nil: return $(%*{"error": "LEZ chain unavailable"})
   try:
     let (account, state, detail) = gLez.provision(moduleKeystore())
-    result = $(%*{"account": account, "state": state, "detail": detail})
+    var o = %*{"account": account, "state": state, "detail": detail}
+    # LEZ v0.4: paying an account no one has used takes its initial key too (exo-7a3.11)
+    if state == "missing":
+      let k = gLez.initialKeyOf(account)
+      if k.len > 0: o["initialKey"] = %k
+    result = $o
   except CatchableError as e:
     result = $(%*{"error": e.msg})
   if gLpDebug: stderr.writeLine("MUSTER-LP wallet_lez_setup " & result)
@@ -6649,6 +6660,7 @@ proc musterSettings(): string =
     "btcRpc": gBtcRpc, "btcRpcMasked": redactUrl(gBtcRpc),
     "xmrMsigRpc": gXmrMsigRpc, "xmrMsigRpcMasked": redactUrl(gXmrMsigRpc),
     "lez": {"rpc": gLezRpc, "rpcMasked": redactUrl(gLezRpc), "chain": gLezChain,
+            "walletRpc": gLezWalletRpc, "walletRpcMasked": redactUrl(gLezWalletRpc),
             "multisigProgram": gLezProgram, "msigProgram": gLezMsigProgram, "questProgram": gLezQuestProgram},
     "delivery": gDeliveryConfig,
     # the mix setting, and the level the next node is asked for: a delivery config that
@@ -6714,6 +6726,13 @@ proc musterSetSetting(key, value: string): string =
       return $(%*{"error": "lez-rpc must be an http(s) URL, e.g. https://testnet.lez.logos.co"})
     gLezRpc = (if v.len == 0: "https://testnet.lez.logos.co" else: v)
     forgetCooldown(gLezRpc)
+  of "lez-wallet-rpc":
+    # the LEZ wallet's zone (lez_core 0.8.0, LEZ v0.4.1; exo-7a3.11); "" restores the public
+    # testnet. lez_core opens its wallet once: the change reaches it on the next launch.
+    let v = value.strip()
+    if v.len > 0 and not (v.startsWith("http://") or v.startsWith("https://")):
+      return $(%*{"error": "lez-wallet-rpc must be an http(s) URL, e.g. https://testnet.lez.logos.co"})
+    gLezWalletRpc = (if v.len == 0: "https://testnet.lez.logos.co" else: v)
   of "lez-chain":
     let v = value.strip()
     if not v.startsWith("lez:") or v.len < 5:

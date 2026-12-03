@@ -38,7 +38,8 @@
 #
 # System needs, the traps found the expensive way (docs/labbook/lez-multisig-versions.md):
 #   - libclang: RocksDB's bindgen. LIBCLANG_PATH, else nixpkgs#libclang.lib is used.
-#   - r0vm 3.0.5 (both lines): genesis runs in risc0's executor, and without it the start
+#   - r0vm 3.0.5 (v0.2.4 to v0.4.0-rc3; 3.1.0 for v0.4.1, in ~/.cache/muster/risc0-3.1.0/bin):
+#     genesis runs in risc0's executor, and without it the start
 #     panics with a bare "No such file or directory". On PATH, or in
 #     ~/.cache/muster/risc0/bin; get it with `rzup install r0vm 3.0.5`, or
 #     `cargo install risc0-r0vm --version 3.0.5 --locked --root <dir>`.
@@ -122,9 +123,20 @@ toolchain() {
   fi
 }
 r0vm_on_path() {
-  command -v r0vm >/dev/null && return 0
-  [ -x "$HOME/.cache/muster/risc0/bin/r0vm" ] && { export PATH="$HOME/.cache/muster/risc0/bin:$PATH"; return 0; }
-  echo "r0vm 3.0.5 is not on PATH (rzup install r0vm 3.0.5)" >&2; exit 1
+  # The r0vm whose version matches the risc0-zkvm this LEZ locks: 3.0.5 for v0.2.4 to
+  # v0.4.0-rc3, 3.1.0 for v0.4.1 (exo-7a3.11). A mismatch fails genesis ("Your installation
+  # of the r0vm server is not compatible"). A version of its own lives in
+  # ~/.cache/muster/risc0-<version>/bin, so several can sit side by side.
+  local want
+  want=$(awk '/^name = "risc0-zkvm"$/{getline; gsub(/[^0-9.]/,""); print; exit}' "$DIR/Cargo.lock" 2>/dev/null)
+  if [ -n "$want" ] && [ -x "$HOME/.cache/muster/risc0-$want/bin/r0vm" ]; then
+    export PATH="$HOME/.cache/muster/risc0-$want/bin:$PATH"; return 0
+  fi
+  if [ -z "$want" ] || [ "$want" = 3.0.5 ]; then
+    command -v r0vm >/dev/null && return 0
+    [ -x "$HOME/.cache/muster/risc0/bin/r0vm" ] && { export PATH="$HOME/.cache/muster/risc0/bin:$PATH"; return 0; }
+  fi
+  echo "r0vm ${want:-3.0.5} is not installed: cargo install risc0-r0vm --version ${want:-3.0.5} --locked --root ~/.cache/muster/risc0-${want:-3.0.5}" >&2; exit 1
 }
 
 build() {
@@ -232,8 +244,11 @@ funder04() {  # v0.4's funder: LEZ's local test key in a wallet of its CLI, once
     rm -rf "$FUNDER"; mkdir -p "$FUNDER"; chmod 700 "$FUNDER"
     cp "$DIR/lez/wallet/configs/debug/wallet_config.json" "$FUNDER/"
     local id
-    id=$(funder_wallet account import public --private-key "$FUNDER04_KEY" < /dev/null 2>&1 |
-         grep -oE 'Public/[1-9A-HJ-NP-Za-km-z]{32,44}' | head -1 | sed 's|Public/||')
+    # v0.4.1 renamed the flag --private-key to --secret (same hex key)
+    local flag=--private-key
+    funder_wallet account import public --help < /dev/null 2>&1 | grep -q -- '--secret' && flag=--secret
+    id=$(funder_wallet account import public "$flag" "$FUNDER04_KEY" < /dev/null 2>&1 |
+         grep -oE 'Public/[1-9A-HJ-NP-Za-km-z]{32,44}' | head -1 | sed 's|Public/||' || true)
     [ -n "$id" ] || { echo "could not import the funder's key" >&2; exit 1; }
     echo "$id" > "$FUNDER/funder.id"
   fi

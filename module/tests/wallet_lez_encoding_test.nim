@@ -28,14 +28,16 @@ block:
 
 # ── the wallet's sequencer: this instance's LEZ zone, not lez_core's default ───────
 block:
-  # lez_core writes its own default config, pointed at the public testnet; an instance on
-  # another zone (a local v0.3 chain, exo-eb6.4) points it at that zone, keeping the rest
-  const dflt = """{"sequencers":[{"sequencer_addr":"https://testnet.lez.logos.co/"}],"seq_poll_timeout":"30s"}"""
+  # lez_core 0.8.0 (LEZ v0.4.1) writes its own default config with ONE sequencer, at the
+  # public testnet; a wallet on another zone points it there, keeping the rest
+  const dflt = """{"sequencer":{"sequencer_addr":"https://testnet.lez.logos.co/","basic_auth":{"username":"u"}},"seq_poll_timeout":"30s"}"""
   let (changed, j) = pointWalletConfig(dflt, "http://127.0.0.1:3040")
   doAssert changed
   let c = parseJson(j)
-  doAssert c["sequencers"].len == 1 and c["sequencers"][0]["sequencer_addr"].getStr() == "http://127.0.0.1:3040", j
+  doAssert c["sequencer"]["sequencer_addr"].getStr() == "http://127.0.0.1:3040", j
+  doAssert c["sequencer"]["basic_auth"]["username"].getStr() == "u", "the connection's other fields are kept"
   doAssert c["seq_poll_timeout"].getStr() == "30s", "the rest of the config is kept"
+  doAssert not c.hasKey("sequencers"), "never the v0.3 list"
   # the same zone, a trailing slash apart, is no change: nothing rewritten, nothing reopened
   doAssert not pointWalletConfig(dflt, "https://testnet.lez.logos.co").changed
   doAssert not pointWalletConfig(dflt, "").changed, "no zone named: lez_core's own default stands"
@@ -50,10 +52,28 @@ block:
   doAssert newWalletConfig("") == "", "no zone named: lez_core writes its own default"
   doAssert newWalletConfig("https://testnet.lez.logos.co/") == "", "the default zone: likewise"
   let c = parseJson(newWalletConfig("http://127.0.0.1:3040"))
-  doAssert c["sequencers"][0]["sequencer_addr"].getStr() == "http://127.0.0.1:3040"
+  doAssert c["sequencer"]["sequencer_addr"].getStr() == "http://127.0.0.1:3040"
   for k in ["seq_poll_timeout", "seq_tx_poll_max_blocks", "seq_poll_max_retries",
-            "seq_block_poll_max_amount", "multi_sequencer_client_config", "gas_limit"]:
-    doAssert c.hasKey(k), "lez_core 0.5.0's default keeps " & k
+            "seq_block_poll_max_amount", "gas_limit", "public_gas_margin_percent", "fee_headroom_blocks"]:
+    doAssert c.hasKey(k), "lez_core 0.8.0's default keeps " & k
+  doAssert c["gas_limit"].getInt() == 10_000_000
   echo "4. a new wallet on another zone starts from lez_core's default, pointed there OK"
+
+# ── a wallet lez_core 0.5 (LEZ v0.3) made is recognised, so it is set aside, not opened ──
+block:
+  doAssert isV03WalletConfig("""{"sequencers":[{"sequencer_addr":"https://testnet.lez.logos.co/"}],"gas_limit":2000000}""")
+  doAssert not isV03WalletConfig(LezDefaultWalletConfig)
+  doAssert not isV03WalletConfig("not json") and not isV03WalletConfig("")
+  echo "5. a LEZ v0.3 wallet's config is told apart from a v0.4.1 one OK"
+
+# ── a public account's initial key, as LEZ v0.4.1's CLI takes it ──────────────────────
+block:
+  # lez_core 0.8.0 answers the 32-byte key commitment; the CLI's --to-initial-key and
+  # `wallet account show` take borsh(SigningKeyState): the key type (Schnorr = 0) first
+  const c = "d47295ccd794c399520896600f9499809f62fccfb3b69df84b919c22b1bd09c9"
+  doAssert lezInitialKeyHex(c) == "00" & c
+  doAssert lezInitialKeyHex("00" & c) == "00" & c, "an answer already 33 bytes long is kept"
+  doAssert lezInitialKeyHex("") == "" and lezInitialKeyHex("zz") == "" and lezInitialKeyHex("abcd") == ""
+  echo "6. the initial key is the commitment with its key type in front OK"
 
 echo "wallet_lez_encoding_test: all OK"

@@ -52,6 +52,15 @@ type
   Disclosure* = object
     amount*, payer*, payee*: bool   ## what THIS rail puts on the public record
 
+  LezFeeQuote* = object
+    ## What a transfer would pay on LEZ v0.4, from lez_core's dry run (exo-7a3.11). Every
+    ## rail pays a fee there: a public transaction declares a max_fee, a privacy-preserving
+    ## one pays from inside its proof out of a reserve. The surplus is refunded either way.
+    ok*: bool
+    fee*: string     ## the fee at the chain's head, base units (decimal)
+    held*: string    ## what the send declares and holds: max_fee or the private reserve
+    error*: string   ## why it could not be priced (a revert, a refusal, no answer)
+
   LezCore* = ref object of RootObj
     ## The seam. Concrete impls: FakeLezCore (here), LpLezCore (real, P-L3).
     synced*, tip*: int     ## where the last `sync` left this wallet's scan, and the chain's tip
@@ -102,6 +111,17 @@ method transfer*(c: LezCore, form: TransferForm, frm, to, amountRaw: string): Le
   ## real module maps these to transfer_public/shielded/deshielded/private, async +
   ## 900s, amount as 16-byte LE hex; each PROVES (minutes) except tfPublic.
   raise newException(WalletError, "LezCore.transfer is abstract")
+
+method quoteFee*(c: LezCore, form: TransferForm, frm, to, amountRaw: string): LezFeeQuote {.base, gcsafe.} =
+  ## Price a transfer without sending it (lez_core's dry run: no proof, nothing sent).
+  ## `to` as for `transfer`. A core that cannot price says so; it never answers zero.
+  LezFeeQuote(ok: false, error: "this wallet cannot price a transfer")
+
+method initialKey*(c: LezCore, accountId: string): string {.base, gcsafe.} =
+  ## The initial key of one of this wallet's public accounts (hex): what LEZ v0.4 needs to
+  ## pay an account no one has used yet (the CLI's --to-initial-key), since such an account
+  ## is admitted only with it (exo-7a3.11). "" when the core has none to give.
+  ""
 
 method sync*(c: LezCore): int {.base, gcsafe.} =
   ## Advance the scan toward the tip, discovering received private notes: LezSyncOk once
@@ -154,6 +174,37 @@ proc walkSync*(last, tip, chunk: int, budgetS: float, step: proc(toBlock: int): 
   (LezSyncOk, at)
 
 # ── envelope helper ────────────────────────────────────────────────────────────
+proc parseFeeQuote*(s: string): LezFeeQuote =
+  ## A dry run's envelope (lez_core 0.8.0, every send's result): {success, tx_hash,
+  ## is_dry_run, dry_run: {fee_at_head, reserve_at_head, revert_reason, …}, fee: {kind,
+  ## max_fee | reserve, …}, error}. Priced only when it IS a dry run with a report and no
+  ## error or revert; anything else is a failure with its reason, never a zero fee.
+  if s.len == 0: return LezFeeQuote(ok: false, error: "no answer")
+  var j: JsonNode
+  try: j = parseJson(s)
+  except CatchableError: return LezFeeQuote(ok: false, error: "unparseable result: " & s)
+  if j.kind == JString:
+    try: j = parseJson(j.getStr())
+    except CatchableError: return LezFeeQuote(ok: false, error: "unparseable result")
+  if j.kind != JObject: return LezFeeQuote(ok: false, error: "unparseable result")
+  let err = j{"error"}.getStr("")
+  if err.len > 0: return LezFeeQuote(ok: false, error: err)
+  let report = j{"dry_run"}
+  if not j{"is_dry_run"}.getBool(false) or report == nil or report.kind != JObject:
+    return LezFeeQuote(ok: false, error: "not a dry run")
+  let revert = report{"revert_reason"}
+  if revert != nil and revert.kind == JString:
+    return LezFeeQuote(ok: false, error: "it would revert: " & revert.getStr())
+  let fee = report{"fee_at_head"}.getStr("")
+  if fee.len == 0 or not fee.allCharsInSet(Digits):
+    return LezFeeQuote(ok: false, error: "the dry run named no fee")
+  let decl = j{"fee"}
+  var held = ""
+  if decl != nil and decl.kind == JObject:
+    held = (if decl{"kind"}.getStr() == "private": decl{"reserve"}.getStr("") else: decl{"max_fee"}.getStr(""))
+  if held.len == 0: held = report{"reserve_at_head"}.getStr("")
+  LezFeeQuote(ok: true, fee: fee, held: held)
+
 proc parseEnvelope*(s: string): LezResult =
   ## Parse a `transfer_*` / `register_*` / `claim_*` JSON envelope. A malformed or
   ## empty string is a failure (not a silent success) — the whole point of §4.
@@ -194,6 +245,7 @@ type
     lagSyncs*: int                         ## test hook: the next n scans are still catching up
     asyncTransfers*: bool                  ## test hook: prove in the background, as LpLezCore does
     proveTicks*: int                       ## …settling on the n-th pollTransfer (default 2)
+    quote*: LezFeeQuote                    ## what quoteFee answers (a v0.4 fee: fee at the head, held)
     proving: tuple[form: TransferForm, frm, to, amountRaw: string, ticks: int, live: bool]
 
 proc newFakeLezChain*(): FakeLezChain =
@@ -268,6 +320,17 @@ proc debitOrRaise(c: FakeLezCore, id, amountRaw: string) =
   c.chain.balances[id] = $(parseBiggestUInt(cur) - parseBiggestUInt(amountRaw))
 
 proc settle(c: FakeLezCore, form: TransferForm, frm, to, amountRaw: string): LezResult {.gcsafe.}
+
+method initialKey*(c: FakeLezCore, accountId: string): string =
+  ## A deterministic stand-in for a public account of this wallet's; "" for any other.
+  for a in c.accounts:
+    if a.id == accountId and a.kind == lakPublic: return "ik-" & accountId
+  ""
+
+method quoteFee*(c: FakeLezCore, form: TransferForm, frm, to, amountRaw: string): LezFeeQuote =
+  ## A fixed v0.4-shaped quote (test hook `quote`): a fee at the head and what the send holds.
+  if c.quote.ok or c.quote.error.len > 0: c.quote
+  else: LezFeeQuote(ok: true, fee: "2968", held: "134400000")
 
 method transfer*(c: FakeLezCore, form: TransferForm, frm, to, amountRaw: string): LezResult =
   if c.failNextTransfer:

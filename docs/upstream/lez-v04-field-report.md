@@ -321,6 +321,17 @@ at about 38% slower proving [measured]. We moved our benchmark into a binary to 
   `RECURSION_SRC_PATH` for cargo. A copy you host, or a word with risc0, would unblock every program
   author at once.
 
+### 11. lez_core 0.8.0 (LEZ v0.4.1), from Muster's wallet [measured, 2026-12-03]
+
+Muster's LEZ wallet moved to lez_core 0.8.0, the release Basecamp 0.4.0's catalogue serves, and ran on a local v0.4.1 zone. A fresh account was funded, then read back through lez_core (`scripts/lez-local-self-test.sh`). What we hit:
+
+- **`get_public_account_initial_key` answers the key commitment alone.** It returns 32 bytes, but v0.4.1's CLI (`auth-transfer send --to-initial-key`, `wallet account show`) takes borsh(`SigningKeyState`): the key type byte, then the commitment, 33 bytes. A caller has to put back `00`, the Schnorr type, which is v0.4.1's only key type, and must change that when a second type arrives.
+  - **Ask:** return the 33-byte form, or the key type beside the commitment.
+- **A second `open` or `create_new` in one module process is refused:** "wallet is already open". 0.5 re-opened without complaint. A caller that rebuilds its wallet object mid-process now has to keep the first handle itself. Muster keeps one per wallet folder.
+  - **Ask:** a `close`, or an `open` of the same paths that answers success.
+- **A fresh public account is paid by its initial key alone.** `--to` and `--to-initial-key` conflict: the key names the account. v0.4.0-rc3's CLI took `--to-pk`. The rename is worth a line in the release notes, as is `account import public --private-key` → `--secret`.
+- **v0.4.1 needs r0vm 3.1.0.** v0.4.0-rc3 and v0.3 need 3.0.5, so a machine that runs both keeps two r0vm installs side by side. A mismatch fails genesis with "Your installation of the r0vm server is not compatible".
+
 ## Reproduce
 
 - **The cycle table:** in `programs/lez-msig/lez04`, run

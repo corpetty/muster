@@ -10,8 +10,9 @@ On v0.3.0 there is no faucet. The script keeps a **funder**: a wallet of LEZ's o
 (`wallet`, in `$MUSTER_LEZ_DIR/.muster-funder`) whose public account is the one genesis
 supply account the script writes. `localnet.sh fund <account> <amount>` sends from it, as a
 person holding native LEZ would. `scripts/lez-local-self-test.sh` is the check: a runner's
-real lez_core wallet on this zone (`MUSTER_LEZ_RPC`), funded by the funder, reads its
-balance back.
+real lez_core wallet on this zone (`MUSTER_LEZ_WALLET_RPC`), funded by the funder, reads its
+balance back. Since exo-7a3.11 the wallet is lez_core 0.8.0 (LEZ v0.4.1), so that check runs on
+`MUSTER_LEZ_VERSION=v0.4.1` by default.
 
 `funder.sh` is the zone's funder for ANY zone (exo-eb6.4.5): one wallet of LEZ's CLI per zone
 — the local zone's is the genesis funder above, the testnet's lives in

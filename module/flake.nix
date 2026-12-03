@@ -61,11 +61,13 @@
     # serves (acfe102, logos-delivery v0.40): it needs rln_module, the RLN modules renamed.
     logos-delivery-module.url = "github:logos-co/logos-delivery-module/acfe1027050fd5eb9e6283daec77ba41634a5473";
     # The Logos Execution Zone wallet (P-L3): muster_module calls lez_core over lp_*
-    # (src/wallet/lez_lp.nim) to send assets on the zone. lez_core 0.5.0, LEZ 0.3.0
-    # (b89e5d2, exo-eb6.4): the testnet runs v0.3.0 since 2026-09-30, and 0.5.0 drops the
-    # faucet and account registration. Mapped to the module name `lez_core` below so
+    # (src/wallet/lez_lp.nim) to send assets on the zone. lez_core 0.8.0, LEZ v0.4.1
+    # (bffb708, the commit logos-modules-release tagged lez_core-v0.8.0; exo-7a3.11): open
+    # and create_new take a password and force_rpc, every send fee params and dry_run, and
+    # the wallet config names one sequencer. Its contract goes to the builder through
+    # lezCoreForModule below. Mapped to the module name `lez_core` so
     # lp_client_create("lez_core") resolves in the standalone runner.
-    lez_core.url = "github:logos-blockchain/logos-execution-zone-module/b89e5d24df5babc2490d2e5d47756fb1f33435dd";
+    lez_core.url = "github:logos-blockchain/logos-execution-zone-module/bffb7082b15a942055e7f0e0f4f847baa3d37396";
     # The official EVM keystore (exo-149): muster_module reads its accounts and requests
     # signatures from it over lp_* (src/wallet/keystore_probe.nim). Pinned to the commit
     # Basecamp 0.4.0's catalog released as keystore_module 0.2.1 (logos-modules-release's
@@ -131,19 +133,37 @@
               '';
           }) d.packages;
         };
+      # lez_core as this builder sees it (exo-7a3.11), for the same reason: lez_core 0.8.0's
+      # contract has a method that returns nothing (init_logger), which this builder's LIDL
+      # parser predates (it wants `->`). muster calls lez_core over raw lp_*
+      # (src/wallet/lez_lp.nim) and never init_logger, so the contract is handed over
+      # without such methods. Basecamp 0.4.0's builder reads them, but a Nim module built on
+      # it needs the Nim SDK to emit 0.4's cdylib ABI first (exo-7a3.14).
+      lezCoreForModule =
+        let d = inputs.lez_core;
+        in d // {
+          packages = builtins.mapAttrs (system: ps: ps // {
+            lidl = (import nixpkgs { inherit system; }).runCommand
+              "lez_core-lidl-for-muster-module" { } ''
+                mkdir -p $out
+                awk '!(/^[[:space:]]*method[[:space:]]/ && !/->/)' ${ps.lidl}/lez_core.lidl > $out/lez_core.lidl
+              '';
+          }) d.packages;
+        };
     in {
       packages = forAllSystems (system:
         (logos-module-builder.lib.mkLogosModule {
           src = ./.;
           configFile = ./metadata.json;
-          flakeInputs = { delivery_module = deliveryForModule; lez_core = inputs.lez_core;
+          # inputs first: the derived contracts below win over a same-named raw input (lez_core)
+          flakeInputs = inputs // { delivery_module = deliveryForModule; lez_core = lezCoreForModule;
                          keystore_module = inputs.logos-evm-keystore-module;
                          signer_manager_module = inputs.logos-signer-manager-module;
                          eth_rpc_module = inputs.logos-evm-eth-rpc-module;
                          tx_sender_module = inputs.logos-evm-tx-sender-module;
                          monero_wallet_backend = inputs.logos-monero-wallet-backend;
                          modules_state = inputs.logos-modules-state-module;
-                         storage_module = inputs.logos-storage-module; } // inputs;
+                         storage_module = inputs.logos-storage-module; };
         }).packages.${system});
     };
 }
