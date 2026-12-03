@@ -10,11 +10,23 @@
     # Pinned in nix/nixpkgs-app (nixos-unstable 7fd4004d + an overlay for the Logos tree).
     nixpkgs.url = "path:./nix/nixpkgs-app";
 
-    # The Logos runner's builder. It is no longer the app's Qt: the app takes from it only
-    # what runs in OTHER processes — logos_host, the modules and the (pure-QML) design
-    # system — which keep Logos's Qt 6.9.2 and reach the app over QtRemoteObjects
-    # (`QtRO 2.0`, QDataStream Qt_6_2, in 6.9.2 and 6.11.2 alike). Bump with ui/flake.nix.
-    logos-module-builder.url = "github:logos-co/logos-module-builder/4717b9af35d88a20a960067ee55bc5417af5a1f0";
+    # The Logos builder, the same rev as ui/flake.nix's (Basecamp 0.4.0's). The app takes
+    # from it only the LIDL frontend its muster_module client is generated with, so the
+    # client and the C++ build's come from one LIDL. Bump with ui/flake.nix.
+    logos-module-builder.url = "github:logos-co/logos-module-builder/c1572d8fab858151e2547c752a856dc96215c290";
+
+    # What runs in OTHER processes: logos_host and capability_module, and the design
+    # system (pure QML at this rev), all on Logos's Qt 6.9.2, reaching the app over
+    # QtRemoteObjects (`QtRO 2.0`, QDataStream Qt_6_2, in 6.9.2 and 6.11.2 alike).
+    # Builder c1572d8f no longer carries logos-standalone-app, so it is pinned here at the
+    # rev builder 4717b9af used, its design system at that builder's, unchanged (exo-7a3.10).
+    # Not yet Basecamp 0.4.0's own: its design system (b632215a) is C++ QML plugins built
+    # static into LogosBasecamp, which an app on Qt 6.11 can neither link nor import until
+    # it is built here on the app's Qt, and its capability_module needs liblogos af19e519.
+    logos-standalone-app = {
+      url = "github:logos-co/logos-standalone-app/c25aa61e3ad69358bbd9c8192c319ffcbf774189";
+      inputs.logos-design-system.url = "github:logos-co/logos-design-system/94092b07d66df91ffdabb14495a1c90d6116b1b2";
+    };
 
     # liblogos (liblogos_core: start the core, load modules, hand out tokens), rebuilt on
     # the app's Qt. Same rev as the runner's (logos-standalone-app's logos-liblogos); its
@@ -46,8 +58,9 @@
       inputs.logos-qt-sdk.inputs.logos-nix.inputs.nixpkgs.follows = "nixpkgs";
       inputs.process-stats.inputs.logos-nix.inputs.nixpkgs.follows = "nixpkgs";
     };
-    # logos-protocol's liblogos_protocol: the lp_* consumer ABI. The SAME rev the modules
-    # embed (logos-module-builder's logos-protocol), rebuilt on the app's Qt.
+    # logos-protocol's liblogos_protocol: the lp_* consumer ABI, rebuilt on the app's Qt.
+    # The rev builder 4717b9af's modules embedded; it stays with logos-standalone-app's
+    # stack above, which the parity suite holds (exo-7a3.10).
     logos-protocol = {
       url = "github:logos-co/logos-protocol/6401e30ae1cfabac77285ee8e7a82c2cef3858f1";
       inputs.logos-nix.inputs.nixpkgs.follows = "nixpkgs";
@@ -86,7 +99,7 @@
     nixpkgs-clang14.url = "github:NixOS/nixpkgs/b134951a4c9f3c995fd7be05f3243f8ecd65d798";
   };
 
-  outputs = { self, nixpkgs, logos-module-builder, logos-liblogos, logos-protocol, nim-seaqt, nimside, logos-nim-sdk, seaqt-gen, nixpkgs-clang14 }:
+  outputs = { self, nixpkgs, logos-module-builder, logos-standalone-app, logos-liblogos, logos-protocol, nim-seaqt, nimside, logos-nim-sdk, seaqt-gen, nixpkgs-clang14 }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" ];
       # The app itself builds on plain nixos-unstable (its default compiler, Boost, …). Only
@@ -114,8 +127,8 @@
       #   In the app's process, on the app's Qt: liblogos_core (the core's C API) and
       #   liblogos_protocol (the lp_* consumer ABI), rebuilt from the runner's revs.
       #   In processes of their own, on Logos's Qt: logos_host and the design system
-      #   (pure QML), straight from the runner's logos-standalone-app.
-      logosRunner = system: logos-module-builder.inputs.logos-standalone-app.packages.${system}.default;
+      #   (pure QML), from logos-standalone-app (pinned above).
+      logosRunner = system: logos-standalone-app.packages.${system}.default;
       logosCore = system: logos-liblogos.packages.${system}.default;
       logosProtocol = system: logos-protocol.packages.${system}.logos-protocol-lib;
     in {
