@@ -1,4 +1,4 @@
-# lez-msig on LEZ v0.4.0-rc3: traps found the expensive way (exo-0d3.9)
+# lez-msig on LEZ v0.4 (v0.4.0-rc3, then v0.4.1): traps found the expensive way (exo-0d3.9)
 
 *2026-11-20. Roadmap M1 (the devnet runs v0.4.0-rc3). Code: `programs/lez-msig/lez04`,
 `module/src/lez/tx.nim` (`LezMessage4`), `module/src/wallet/lez_msig_chain.nim`,
@@ -151,3 +151,69 @@
     `RECURSION_SRC_PATH=<a copy of the zip>`. Nix: both prover flakes list a second URL, the copy
     attached to the `muster-v0.4.0` release, pinned by the same hash; S3 stays first so the store
     path is unchanged.
+
+## LEZ v0.4.1 (2026-12-04)
+
+*The v0.4 line moved from v0.4.0-rc3 to v0.4.1, the LEZ lez_core 0.8.0 and `localnet.sh` run. msig_core
+did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig_gas}.nim`,
+`module/src/wallet/lez_msig_{chain,private}.nim`. Run on a local v0.4.1 zone with dev-mode receipts.*
+
+21. **Seed both lockfiles from LEZ v0.4.1's, again.** LEZ v0.4.1 locks risc0-zkvm 3.1.0,
+    risc0-build 3.0.7 and risc0-binfmt 3.0.6; the workspace pins follow (`=3.0.7`, `=3.0.6`, the
+    guest's `=3.1.0`). Copying LEZ's `Cargo.lock` over both and letting cargo prune and add our own
+    crates kept every shared version at LEZ's. risc0-circuit-recursion 4.1.0 ships its zkr files as
+    crates, so trap 20's S3 download and `RECURSION_SRC_PATH` are gone for this line (the v0.3 line
+    still needs them). The zone wants r0vm 3.1.0 (`~/.cache/muster/risc0-3.1.0`, which `localnet.sh`
+    picks from the checkout's lock).
+22. **A public account's key rotates with every transaction.** v0.4.1 derives a Schnorr key per
+    nonce from a `PublicAccountSecret`; the account id is the hash of its nonce-0 key state (33 bytes:
+    type, commitment), and the account stores its current key under the signature program
+    (`getAccount` shows it as one more actor state). A witness is `{auth_data, next}`: the signature
+    and the key it signs with (the initial key state first at nonce 0), and the key state it rotates
+    to. What a signer signs is the message hash bound to the zone (`getZoneId`, new) and to every
+    signer's next key. Consequences:
+    - Muster's member key is now the account's root secret (`Keystore.lezMemberKeyState04`,
+      `lezMemberAuth04`, `lez/keys04.nim`); the payer's account is no longer its key's hash;
+    - the prover cannot hand back a bare hash to sign: `fund`/`topup` take `payer` and `payerNext`
+      (the key state at nonce + 1) and `send` takes `{authData, next}`;
+    - funding a fresh account names its initial key state (`funder.sh fund <id> <amt> <33-byte hex>`);
+    - a v0.4 zone that answers no `getZoneId` is rc3, and Muster refuses to send there by name.
+23. **Each declared actor names its authority.** `PublicExecutionContext.actors` is a map to
+    `Authority` (`None` or `Signer`), and the context gained `private_signers`. A depositor's native
+    balance must be `Signer` or the transfer is unauthorized; the multisig and what its outflow
+    touches are `None`. The fee declaration moved out of the execution to after the nonces, and Key
+    admission evidence is a key state. Grants became explicit (`SyncMessage.grants`,
+    `ReceiveInput.grants`, `is_authorized()` a method): a seed grant reaches only its target (D16
+    narrower). An authorized private witness names the programs it grants (`signer_programs`).
+24. **A private fee is priced by size.** `private_fee_required(cycles, data_bytes, exec, stor)`,
+    the proof charged at `PROOF_BYTES` (223,047) whatever its real size. The executor measures each
+    transaction unproven first, as LEZ's wallet does (`Msig::with_fee_pricing`). Measured on a local
+    zone at ceilings 9/9: every private step about 5.75M (Create 5,749,713; deposit 5,754,474; a 2-of-3
+    payment 5,751,801), so the charged bytes are 3–7 KB beyond the proof. Muster bounds a fee
+    account's next fee at `PROOF_BYTES` + 16 KiB (5,842,755 at 9/9). Public steps, at base fee 8:
+    Create 843,584; a refusal below threshold the whole 4M limit, 32,006,992; a 2-of-3 payment 4,645,848
+    (rc3: 834,360, 32,006,640, 4,657,224). Every step's cycles moved by about 1% (v04-gas.json).
+25. **The first top-up was refused**: "private transaction has a public part that can fail but no fee
+    fallback: fund the payer beforehand or declare a public payer". A private transaction whose public
+    part can fail (a public debit, a public payee's credit, a Call) must carry a fee fallback the zone
+    settles alone if that part fails, and the fallback exists only when the in-proof payer's note
+    covers the fee by itself. A fee account with no note cannot. So a top-up's depositor declares and
+    pays its fee publicly (`Fee::Declared`; 5,901,714 declared at 9/9), and the fee account receives
+    all of it. Every later private step pays from a fee note that covers it, so it has its fallback.
+26. **Smaller API moves.** A clear publication is bare (`Publication::Clear(body)`) and the page
+    carries each address's recovery binding (`PublicationsPage.recovery_bindings`); a note is
+    decrypted keyed by the commitment it opens, which may sit in another action; the publication
+    chooser is called once with every body, also with none, and must answer `Ok([])` then (a test
+    closure that always refused failed every claim); the loader header decodes through
+    `program_loader_core::LoaderActorState`; `with_named_programs` became `with_programs_at`, and
+    a state seeded outside test-utils (the release-mode bench) goes through `GenesisBuilder`.
+27. **One guest.** Both rc3 guests had to be rebuilt; the devnet that ran the deployed one was reset,
+    so nothing older needed proving. `artifacts/msig.bin` is the current core with rotation, image
+    `c0ee6351…888f` (rzup 1.91.1), and the prover proves for it alone (D20 revised).
+    `lez_msig_private_e2e` §1–§14 passed on it in 593 s, §13–§14 rotating on the same program.
+28. **Open: a member's own LEZ account as an approval key.** `coordination/member_accounts.nim`
+    (exo-1f9) derives a disclosed account's address from its x-only key, the v0.3/rc3 rule. On
+    v0.4.1 the address comes from the account's nonce-0 key state, and the account's key changes with
+    every transaction, so a stable x-only approval key no longer names a v0.4.1 account. Not touched
+    by this port; `lez_msig_live_e2e` (the public posture from a room, step 7 uses this) has not run
+    on v0.4.1.

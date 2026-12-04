@@ -9,11 +9,15 @@
 //! - `topup`: a member's public account funds the fee account. Like `fund`, it is proved here and
 //!   signed in the member's own keystore (`sign` → `send`); no key comes here.
 //!
-//! Which program (D19, exo-3dc): the prover embeds two guests, the deployed program and the next one,
-//! which can rotate (`artifacts/msig.bin`, `artifacts/msig-next.bin`). Every request names a program
-//! account; its loader header on the zone names the image it runs, and that picks the guest the
-//! request proves with and the image its private PDA derives from. An image that is neither is
-//! refused (`wrong-program`). A request without `rpc` (a derive) takes the deployed guest.
+//! Which program (D20): since LEZ v0.4.1 the prover embeds ONE guest, which can rotate (D19,
+//! `artifacts/msig.bin`). Every request names a program account; its loader header on the zone names
+//! the image it runs, which must be this guest's (`wrong-program` otherwise), and the image the private
+//! PDA derives from. A request without `rpc` (a derive) takes the guest's image.
+//!
+//! LEZ v0.4.1: a public payer's signature is bound to the zone (getZoneId) and to the key state its
+//! key rotates to, so `fund` and `topup` take `payer` (the account) and `payerNext` (that key state)
+//! and answer `zone`; `send` takes `{authData, next}` witnesses. A top-up's fee is declared and paid
+//! publicly by its payer; every other fee is paid in the proof, priced at the measured size.
 //!
 //! Requests (hex lowercase, no 0x; amounts and nonces as decimal strings):
 //!   {"mode":"derive","program","gms","createKey","rpc"?} → {"account","feeAccount","image","rotates"}: with
@@ -23,11 +27,11 @@
 //!       → {"hash","post","feePost","account","root","fee","proveMs"}: proved and sent. recipients
 //!         are private payees (lee_core::Recipient, borsh hex): a payment to one of their addresses
 //!         is sealed to it and published, for it alone to claim; any other payee is public.
-//!   {"mode":"fund","rpc","program","gms","createKey","pre","feeNote","payerKey","payerNonce","amount"}
-//!       → {"sign","message","proof","post","feePost","account","root","fee","proveMs"}: not sent.
-//!   {"mode":"topup","rpc","program","gms","createKey","feeNote"|null,"payerKey","payerNonce","amount"}
-//!       → {"sign","message","proof","feePost","feeAccount","root","fee","proveMs"}: not sent; the fee
-//!         comes out of `amount`.
+//!   {"mode":"fund","rpc","program","gms","createKey","pre","feeNote","payer","payerNext","payerNonce","amount"}
+//!       → {"sign","zone","message","proof","post","feePost","account","root","fee","proveMs"}: not sent.
+//!   {"mode":"topup","rpc","program","gms","createKey","feeNote"|null,"payer","payerNext","payerNonce","amount"}
+//!       → {"sign","zone","message","proof","feePost","feeAccount","root","fee","proveMs"}: not sent; the
+//!         payer declares and pays the fee publicly (fee: its cap), the fee account receives `amount`.
 //!   exec's Create registers the vault's recovery binding, so anyone can pay its address publicly;
 //!   exec's "collect" ([positions]) collects such deposits in the same proof (→ "collected"), and
 //!   "collectFrom" (a cursor) collects every one from there, up to 4, answering "inboundNext".
@@ -36,7 +40,7 @@
 //!   {"mode":"scan","rpc","program","gms","createKey","from"?}
 //!       → {"found","post","block","hash","feeFound","feePost","scanned","inboundNext"}: the newest
 //!         notes on chain, and the deposits' cursor (the first deposit no block collected).
-//!   {"mode":"send","rpc","message","proof","witnesses":[{"signature","publicKey"}]} → {"hash"}
+//!   {"mode":"send","rpc","message","proof","witnesses":[{"authData","next"}]} → {"hash"}
 //! D19's rotation (exo-3dc), only at a program that can rotate; `next` names the successor
 //! {"gms","createKey"}, a new group secret and a new create key, which the request's members hold:
 //!   {"mode":"feeSweep","rpc","program","gms","createKey","feeNote","next":{…,"feeNote"?}}

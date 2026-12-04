@@ -6,7 +6,7 @@
 `FeeOnly`) pays a private Create's fee; without its authorization key it cannot; the PDA cannot pay its own.
 
 `v04_private.rs`: the private posture end to end, dev-mode proofs: the group's fee account topped up
-from a public account (its first fee paid out of the credit), a private Create, a deposit
+from a public account (which declares and pays that fee publicly, LEZ v0.4.1), a private Create, a deposit
 from a public account, a 2-of-3 payment to a public payee, every step's fee from the group's fee
 account; below threshold and a spent nonce refused while proving.
 
@@ -26,7 +26,7 @@ refused while proving.
 header); a private Create proved undisclosed names no program and lands; a claim against a header the
 zone never saw is refused.
 
-`v04_rotation.rs`: D19 (exo-3dc), with the next guest (`artifacts/msig-next.bin`), dev-mode proofs. A
+`v04_rotation.rs`: D19 (exo-3dc), on the one v0.4 guest (`artifacts/msig.bin`), dev-mode proofs. A
 2-of-3 removes carol: the old fee account swept to the successor's (a transaction before), then ONE
 transaction retires the vault, the successor (new create key, new group secret) adopts the config
 without her and receives the whole balance; carol cannot derive or decrypt the successor; the retired
@@ -40,19 +40,22 @@ ExecuteQueued, Spend; across members and approvals), as the sequencer meters it.
 writes `module/tests/vectors/lez-msig/v04-gas.json`, which Muster's per-step gas limits are held to.
 
 `live_public04.rs`: the same program against a real v0.4 standalone sequencer
-(`MUSTER_LEZ_VERSION=v0.4.0-rc3 infra/lez/localnet.sh`, then `deploy`): create on a fresh PDA,
+(`MUSTER_LEZ_VERSION=v0.4.1 infra/lez/localnet.sh`, then `deploy`): create on a fresh PDA,
 below threshold, a 2-of-3 payment, every transaction paying its fee. Skipped unless
 `MSIG_LIVE_RPC` and `MSIG_LIVE_PROGRAM` are set. On a funded devnet: `MSIG_LIVE_FUND`,
 `MSIG_LIVE_GAS` and `MSIG_LIVE_MAX_FEE` keep the payer's fees small (a refusal burns its whole
 gas limit), `MSIG_LIVE_WAIT_S` waits out minute-long blocks, `MSIG_LIVE_CREATE_ONLY` stops after
-Create. Passed on the 0.4.0-rc3 devnet, 2026-11-20 (`docs/labbook/lez-v04-port.md`).
+Create. Passed on the 0.4.0-rc3 devnet, 2026-11-20, and on a local v0.4.1 zone, 2026-12-04
+(`docs/labbook/lez-v04-port.md`).
 
 `live_private04.rs`: the private posture against a real v0.4 sequencer: a fee-account top-up from a
-public account, a private Create, a deposit, below threshold refused while proving, a 2-of-3 payment
+public account (its fee declared and paid publicly by that account, v0.4.1), a private Create, a deposit, below threshold refused while proving, a 2-of-3 payment
 to a public payee. Every fee in the proof, priced from `getFeeState` (`private_reserve`) and paid to
-the zone's fee inbox; proved undisclosed (D18) when the program is immutable. Skipped unless
+the zone's fee inbox, measured by size (`Msig::with_fee_pricing`, v0.4.1); proved undisclosed (D18)
+when the program is immutable. Skipped unless
 `MSIG_LIVE_RPC` and `MSIG_LIVE_PROGRAM` are set; `RISC0_DEV_MODE=1` only against a dev-mode zone.
-Passed on a local 0.4.0-rc3 zone, 2026-11-20, and on the devnet with real proofs, 2026-11-21
+Passed on a local 0.4.0-rc3 zone, 2026-11-20, on the devnet with real proofs, 2026-11-21, and on a
+local v0.4.1 zone (dev-mode), 2026-12-04
 (`CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true cargo test --release …`; labbook
 `docs/labbook/lez-v04-port.md` trap 13).
 
@@ -60,5 +63,6 @@ Passed on a local 0.4.0-rc3 zone, 2026-11-20, and on the devnet with real proofs
 derive, a top-up and a deposit signed outside the executor, Create (binding the vault), an outsider's
 public payment listed by `inbound` and collected by the next exec, 1 of 2 answered `refused` with
 its code, 2 of 3 paying a public payee, 2 of 3 paying a private payee (`recipients`) whose credit it
-finds, opens and claims on chain, scan reading both newest notes back. Passed on a local
-0.4.0-rc3 zone, 2026-11-21.
+finds, opens and claims on chain, scan reading both newest notes back. The payer signs as a v0.4.1
+keystore would: `payerNext` in the request, an `{authData, next}` witness to `send`. Passed on a
+local 0.4.0-rc3 zone, 2026-11-21, and on a local v0.4.1 zone, 2026-12-04.

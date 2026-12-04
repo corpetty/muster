@@ -19,6 +19,12 @@ Every transaction below was accepted by the state machine.
 
 ## 2026-11-20: LEZ v0.4.0-rc3, the same machine (AMD EPYC 7C13, 64 cores, 503 GB)
 
+> These figures are **LEZ v0.4.0-rc3's** (risc0-zkvm 3.0.5, the rc3 guest). The v0.4 line moved to
+> LEZ v0.4.1 on 2026-12-04 (risc0-zkvm 3.1.0, a new guest, a top-up whose fee its depositor pays
+> publicly, private fees priced by size); they were not re-measured. `msig_bench04` runs on v0.4.1
+> unchanged in shape. On a local v0.4.1 zone with dev-mode receipts each private step's fee came to
+> about 5.75M at base-fee ceilings 9/9 (`docs/labbook/lez-v04-port.md` §24).
+
 `cargo run --release -p msig_host04 --bin msig_bench04 -- 1 3 5 10` in `lez04`. On v0.4 every private
 transaction pays its fee inside its proof (D17), so each step below carries a second private account,
 the group's fee account (witnessed `FeeOnly`). The exception is the top-up, where the fee account is

@@ -1,6 +1,6 @@
 //! D19 (docs/design/lez-msig.md §7, "D19 in detail"; exo-3dc): removing a member from a private
-//! 2-of-3 rotates it, in the program. On LEE's own v0.4 state, dev-mode proofs, with the NEXT guest
-//! (`artifacts/msig-next.bin`, not the deployed one). Every note is decrypted with the group's keys,
+//! 2-of-3 rotates it, in the program. On LEE's own v0.4.1 state, dev-mode proofs, with the guest
+//! (`artifacts/msig.bin`, the one v0.4 guest, D20). Every note is decrypted with the group's keys,
 //! as a member would, and carried forward with a membership proof:
 //! - the old fee account's balance moves to the successor's (a transaction of its own, before the
 //!   rotation; the program does not hold the fee account);

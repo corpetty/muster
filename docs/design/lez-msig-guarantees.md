@@ -31,7 +31,7 @@ The RFP names the first five observers. The sixth column is added because a Must
 people who are not in its multisig (`coordination/msig_room.nim`, `msigOpen`: the ceremony names
 its members out of the room's members), and they see more than a store node does.
 
-Lines: **v0.3** is LEZ v0.3 (`programs/lez-msig/`). **v0.4** is LEZ 0.4.0-rc3
+Lines: **v0.3** is LEZ v0.3 (`programs/lez-msig/`). **v0.4** is LEZ v0.4.1 since 2026-12-04 (0.4.0-rc3 before)
 (`programs/lez-msig/lez04/`). Both run the same rules (`msig_core`).
 
 ## 1. Per action (U.5)
@@ -252,7 +252,7 @@ default.
 |---|---|---|
 | `rules.rs` | `programs/lez-msig/core/tests/rules.rs` | yes, `checks.yml` (`rust-cores`) |
 | `v03_state.rs`, `live_public.rs`, `live_private.rs` | `programs/lez-msig/host/tests/` | `live_public` and `live_private` in `lez-e2e.yml` on a v0.3 zone; `v03_state` is **not** in CI |
-| `v04_*.rs`, `live_*04.rs` | `programs/lez-msig/lez04/host/tests/` | in CI since #405: the `lez-msig-v04` job runs `live_public04`, `live_private04`, `live_exec04` and Muster's `lez_msig_private_e2e` on a local v0.4 zone; the in-process `v04_*.rs` are not. The live ones also passed by hand on the 0.4.0-rc3 devnet (`lez04/host/tests/CLAUDE.md`) |
+| `v04_*.rs`, `live_*04.rs` | `programs/lez-msig/lez04/host/tests/` | in CI since #405: the `lez-msig-v04` job runs `live_public04`, `live_private04`, `live_exec04` and Muster's `lez_msig_private_e2e` on a local v0.4 zone (v0.4.1 since 2026-12-04), and the in-process `v04_*.rs` since the v0.4.1 port. The live ones also passed by hand on the 0.4.0-rc3 devnet (`lez04/host/tests/CLAUDE.md`) |
 | `module.rs` | `programs/lez-msig/module/tests/` and `lez04/module/tests/` | no |
 | `*_test.nim` | `module/tests/` | yes, `checks.yml` (`run-suite.sh`) |
 | `lez_msig_live_e2e` | `module/tests/` | yes, `lez-e2e.yml` on a v0.3 zone; passed 7/7 on the 0.4 devnet by hand |
@@ -287,7 +287,7 @@ numbered sections in each file's header (`§n`).
 | **P.2** | Cost as a function of M; M ≥ 5 viable | the same harnesses, at M = 1, 3, 5, 10 (`BENCHMARKS.md`) | — |
 | **S.1** | LEZ private accounts | as F.10 (private) | — |
 | **S.2** | The room on the chat module | `msig_chat_test` §1–7 (deliberation, on a fake module) | The full binding: exo-13f |
-| **S.3, S.4** | Compatible with, and deployed on, testnet 0.4 | `live_public04.rs`, `live_private04.rs` passed on the 0.4.0-rc3 devnet (`docs/labbook/lez-v04-port.md`); in CI on a local v0.4 zone (`lez-msig-v04`, #405) | On the devnet itself, by hand only |
+| **S.3, S.4** | Compatible with, and deployed on, testnet 0.4 | `live_public04.rs`, `live_private04.rs` passed on the 0.4.0-rc3 devnet (`docs/labbook/lez-v04-port.md`); ported to LEZ v0.4.1 (2026-12-04) and green on a local v0.4.1 zone; in CI on a local v0.4.1 zone (`lez-msig-v04`) | Deployed on no v0.4.1 network yet (the rc3 devnet was reset): a deploy needs funds and a go-ahead |
 | **S.5, S.6** | End-to-end tests against a standalone sequencer, in CI, green | `.github/workflows/lez-e2e.yml`: `live_public`, `live_private`, `lez_msig_live_e2e` on a v0.3 zone; and on a v0.4 zone, the `lez-msig-v04` job (#405) | Both green on `main` |
 | **S.7** | A test per hard requirement | this section | The rows marked none |
 | **S.8** | A README | `programs/lez-msig/README.md` | Documentation, not tested |
