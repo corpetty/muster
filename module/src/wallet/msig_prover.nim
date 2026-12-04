@@ -22,7 +22,7 @@ method health*(p: MsigProver): JsonNode {.base.} =
 
 const
   ProverModuleV03* = "lez_msig_module"      ## 0.1.x, LEZ v0.3 (programs/lez-msig)
-  ProverModuleV04* = "lez_msig_v04_module"  ## 0.2.x, LEZ v0.4 (programs/lez-msig/lez04)
+  ProverModuleV04* = "lez_msig_v04_module"  ## 0.3.x, LEZ v0.4.1 (programs/lez-msig/lez04)
 
 proc proverModuleFor*(zoneLine: string): string =
   ## The prover module for a zone's LEZ line (exo-cc7). The lines cannot share one build, so
@@ -74,7 +74,7 @@ proc msigPostureOf*(spec: JsonNode, zoneLine: proc(): string,
 const ProverJobMethods* = ["exec", "fund", "scan", "topup", "feeSweep", "rotate", "sweep"]
   ## The prover module's job methods, each named for the mode it runs (the module sets a request's
   ## mode from the method it arrived by). topup is the v0.4 line's (exo-cc7), feeSweep, rotate and
-  ## sweep its D19 modes (lez_msig_v04_module 0.2.1, exo-3dc); the v0.3 module answers them unknown.
+  ## sweep its D19 modes (lez_msig_v04_module 0.2.1 and later, exo-3dc); the v0.3 module answers them unknown.
 
 proc proverMethodFor*(mode: string): string =
   ## The module method a request of this mode goes to: its own, so the module runs that mode. An

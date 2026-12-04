@@ -42,6 +42,7 @@ type
     n: int                        ## the note this transaction makes
     feeN: int                     ## the fee account's note it makes (v0.4)
     fund: bool                    ## a deposit or a top-up: signed here, then sent by the prover
+    payerNonce: UInt128           ## …at this nonce of the payer's (LEZ v0.4.1 signs with its key at it)
     topUp: bool                   ## a top-up makes no multisig note
     scan: bool                    ## a read of the newest note from the chain, sending nothing
     txHash, failed: string
@@ -148,11 +149,23 @@ method readMsig*(c: MsigPrivate, account: seq[byte]): MsigRead =
     (result.retired, result.successor, result.retiredEpoch) = (true, rt.get.successor, rt.get.epoch)
   result.balance = noteBalance(n)
 
-proc submitted(c: MsigPrivate, a: JsonNode, fund: bool, topUp = false): MsigSent =
+proc submitted(c: MsigPrivate, a: JsonNode, fund: bool, topUp = false, payerNonce = 0.u128): MsigSent =
   if a.hasKey("error"): return MsigSent(ok: false, error: a{"error"}.getStr() & ": " & a{"detail"}.getStr())
   let id = "job:" & a{"job"}.getStr()
-  c.jobs[id] = PrivJob(n: c.noteN + 1, feeN: c.feeNoteN + 1, fund: fund, topUp: topUp)
+  c.jobs[id] = PrivJob(n: c.noteN + 1, feeN: c.feeNoteN + 1, fund: fund, topUp: topUp, payerNonce: payerNonce)
   MsigSent(ok: true, hash: id)
+
+proc payerFields(c: MsigPrivate, r: JsonNode): UInt128 =
+  ## The payer's part of a fund or top-up request, at its nonce now (returned). LEZ v0.4.1
+  ## (exo-0d3): the payer's account, and the key state its key rotates to, which the message it
+  ## signs is bound to. v0.3: its x-only key. Raises when the nonce cannot be read.
+  result = c.account(c.payer()).nonce
+  r["payerNonce"] = % $result
+  if c.zoneLine() == "v0.3":
+    r["payerKey"] = %hexOf(c.ks.lezMemberKey(c.payerLabel))
+  else:
+    r["payer"] = %hexOf(c.payer())
+    r["payerNext"] = %hexOf(c.ks.lezMemberKeyState04(c.payerLabel, result + 1.u128))
 
 proc sendOp*(c: MsigPrivate, op: seq[byte], recipients: seq[seq[byte]] = @[]): MsigSent =
   ## The program's instruction (msig_core::Instruction, borsh), proved over the latest note.
@@ -240,24 +253,32 @@ proc fund*(c: MsigPrivate, amount: UInt128): MsigSent =
   let short = c.payerCovers(amount)
   if short.len > 0: return MsigSent(ok: false, error: short)
   var r = c.request("fund")
-  try: r["payerNonce"] = % $c.rpc.getAccount(c.payer()).nonce
+  var nonce: UInt128
+  try: nonce = c.payerFields(r)
   except CatchableError as e: return MsigSent(ok: false, error: "could not read the payer's nonce: " & e.msg)
-  r["payerKey"] = %hexOf(c.ks.lezMemberKey(c.payerLabel))
   r["amount"] = % $amount
-  c.submitted(c.prover.submit(r), fund = true)
+  c.submitted(c.prover.submit(r), fund = true, payerNonce = nonce)
 
 proc topUp*(c: MsigPrivate, amount: UInt128): MsigSent =
   ## A top-up of the group's fee account (v0.4, D17) from this member's own public LEZ account:
-  ## proved by the prover, signed in the keystore, sent by the prover. The fee account pays this
-  ## transaction's own fee out of `amount`, so a group with no funds can start.
-  let short = c.payerCovers(amount)
+  ## proved by the prover, signed in the keystore, sent by the prover. The fee account receives all
+  ## of `amount`; on LEZ v0.4.1 this member pays the transaction's fee publicly, beside it.
+  # LEZ v0.4.1: the depositor also pays this transaction's fee publicly (a fee account with no
+  # note cannot pay it in the proof), at most a private transaction's reserve
+  var need = amount
+  if c.zoneLine() != "v0.3":
+    try:
+      let f = c.rpc.feeCeilings()
+      need = amount + privateReserve(f.exec, f.stor)
+    except CatchableError as e: return MsigSent(ok: false, error: "could not read the zone's fees: " & e.msg)
+  let short = c.payerCovers(need)
   if short.len > 0: return MsigSent(ok: false, error: short)
   var r = c.request("topup")
-  try: r["payerNonce"] = % $c.rpc.getAccount04(c.payer()).nonce
+  var nonce: UInt128
+  try: nonce = c.payerFields(r)
   except CatchableError as e: return MsigSent(ok: false, error: "could not read the payer's nonce: " & e.msg)
-  r["payerKey"] = %hexOf(c.ks.lezMemberKey(c.payerLabel))
   r["amount"] = % $amount
-  c.submitted(c.prover.submit(r), fund = true, topUp = true)
+  c.submitted(c.prover.submit(r), fund = true, topUp = true, payerNonce = nonce)
 
 method sendMsig*(c: MsigPrivate, shards: seq[LezShard], instruction: seq[byte]): MsigSent =
   MsigSent(ok: false, error: "a private multisig sends through its prover (sendOp)")
@@ -308,9 +329,14 @@ method included*(c: MsigPrivate, hash: string): bool =
           j.failed = "the prover gave no message to sign"
         else:
           for i in 0 ..< 32: h[i] = sign[i]
-          let sent = c.prover.send(%*{"rpc": c.rpcUrl, "message": a["message"], "proof": a["proof"],
-            "witnesses": [{"signature": hexOf(c.ks.lezMemberSign(c.payerLabel, h)),
-                           "publicKey": hexOf(c.ks.lezMemberKey(c.payerLabel))}]})
+          # LEZ v0.4.1: the payer's witness entry at the nonce the request named; v0.3: (signature, key)
+          let w =
+            if c.zoneLine() == "v0.3":
+              %*{"signature": hexOf(c.ks.lezMemberSign(c.payerLabel, h)), "publicKey": hexOf(c.ks.lezMemberKey(c.payerLabel))}
+            else:
+              %*{"authData": hexOf(c.ks.lezMemberAuth04(c.payerLabel, j.payerNonce, h)),
+                 "next": hexOf(c.ks.lezMemberKeyState04(c.payerLabel, j.payerNonce + 1.u128))}
+          let sent = c.prover.send(%*{"rpc": c.rpcUrl, "message": a["message"], "proof": a["proof"], "witnesses": [w]})
           if sent.hasKey("error"): j.failed = sent{"error"}.getStr() & ": " & sent{"detail"}.getStr()
           else: j.txHash = sent{"hash"}.getStr()
       else:

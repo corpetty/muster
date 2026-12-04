@@ -10,11 +10,12 @@
 ## a step by the state it reads back, never by inclusion (docs/labbook/lez-v03-migration.md
 ## trap 8).
 
-import std/[options, tables, times]
+import std/[options, strutils, tables, times]
 import stint
 import ../lez/msig
 import ../lez/msig_gas
 import ../lez/tx as leztx
+import ../lez/keys04
 import ../lez/account_view
 import ../crypto/keystore
 import ./types
@@ -104,19 +105,33 @@ type MsigLive* = ref object of MsigChain
   payerLabel*: string             ## the keystore label of the member account that sends and pays
   sent: Table[string, float]
   line*: string                   ## "v0.3" or "v0.4": how this zone wants transactions; "" until read
+  zone*: seq[byte]                ## LEZ v0.4.1: the zone id every signature is bound to (getZoneId)
 
 proc newMsigLive*(rpc: LezRpc, ks: Keystore, chain: string, program: seq[byte], payerLabel: string): MsigLive =
   MsigLive(rpc: rpc, ks: ks, chain: chain, program: program, payerLabel: payerLabel)
 
-proc payer*(c: MsigLive): seq[byte] = publicAccountId(c.ks.lezMemberKey(c.payerLabel))
-
 proc zoneLine*(c: MsigLive): string =
   ## The zone's line, from how it answers for the program's own account (deployed, so never
-  ## fresh): v0.4 answers in actor states, v0.3 in shards. Read once.
+  ## fresh): v0.4 answers in actor states, v0.3 in shards. Read once. A v0.4 zone that answers no
+  ## getZoneId runs v0.4.0-rc3, whose transactions this Muster no longer builds (it signs LEZ
+  ## v0.4.1's): its line reads "v0.4.0-rc3", and sendMsig refuses it.
   if c.line.len == 0:
     let a = c.rpc.getAccount(c.program)
-    c.line = (if a.v4: "v0.4" else: "v0.3")
+    if not a.v4: c.line = "v0.3"
+    else:
+      try:
+        c.zone = c.rpc.getZoneId()
+        c.line = "v0.4"
+      except WalletError as e:
+        if "getZoneId returned" in e.msg: raise
+        c.line = "v0.4.0-rc3"
   c.line
+
+proc payer*(c: MsigLive): seq[byte] =
+  ## This member's account that sends and pays: on v0.4.1 the account its member key's nonce-0
+  ## key state names (keys rotate per nonce), on v0.3 the account of its x-only key.
+  if c.zoneLine() == "v0.4": accountIdOfKeyState04(c.ks.lezMemberKeyState04(c.payerLabel, 0.u128))
+  else: publicAccountId(c.ks.lezMemberKey(c.payerLabel))
 
 proc account*(c: MsigLive, id: seq[byte]): LezAccountState =
   ## An account read for this zone's line: on v0.4 an account no one has used reads as fresh.
@@ -144,11 +159,13 @@ method sendMsig*(c: MsigLive, shards: seq[LezShard], instruction: seq[byte]): Ms
   ## create key is the envelope's first 32 bytes and a public placement its 33rd (v04/src/lib.rs).
   ## A payee no one has used yet is left undeclared, so its credit waits for it as a pending
   ## message rather than refusing the transaction.
-  let payer = c.payer()
   var hashOf: array[32, byte]
   var txBytes: seq[byte]
   var want: string
   try:
+    if c.zoneLine() == "v0.4.0-rc3":
+      return MsigSent(ok: false, error: "the zone runs LEZ v0.4.0-rc3 (no getZoneId): this Muster signs LEZ v0.4.1 transactions")
+    let payer = c.payer()
     let nonce = c.account(payer).nonce
     if c.zoneLine() == "v0.4":
       # a refused v0.4 transaction burns its whole gas limit, so the limit is this step's own
@@ -171,10 +188,15 @@ method sendMsig*(c: MsigLive, shards: seq[LezShard], instruction: seq[byte]): Ms
         m.evidence = @[LezEvidence(kind: ekPda, pdaProgram: c.program, seed: stateSeed(instruction[0 ..< 32]))]
       # the cap covers the reserve over the wire bytes too; the fee fields are fixed-size, so
       # the length with a zero cap is the length with the real one
-      let wire = leeTxPublic(m, @[LezWitness(signature: newSeq[byte](64), xonly: newSeq[byte](32))]).len
+      # LEZ v0.4.1: the payer's witness is its authentication data at its nonce (the initial key
+      # first at nonce 0) and the key state it rotates to; the signed value is bound to the zone
+      # and to that next key
+      let next = c.ks.lezMemberKeyState04(c.payerLabel, nonce + 1.u128)
+      let authLen = (if nonce == 0.u128: 129 else: 96)
+      let wire = leeTxPublic(m, @[LezWitness4(authData: newSeq[byte](authLen), next: next)]).len
       m.fee.get.maxFee = maxFeeFor(gas, wire, c.rpc.feeCeiling()).stuint(128)
-      hashOf = messageHash(m)
-      let ws = @[LezWitness(signature: c.ks.lezMemberSign(c.payerLabel, hashOf), xonly: c.ks.lezMemberKey(c.payerLabel))]
+      hashOf = messageWithKeys(m, c.zone, @[next])
+      let ws = @[LezWitness4(authData: c.ks.lezMemberAuth04(c.payerLabel, nonce, hashOf), next: next)]
       want = publicTxHash(m, ws)
       txBytes = leeTxPublic(m, ws)
     else:

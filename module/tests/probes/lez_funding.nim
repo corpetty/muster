@@ -15,9 +15,10 @@ proc e2eFund*(): string =
 
 proc fundFrom*(zone: string, id: seq[byte], amount: string, key: seq[byte] = @[]) =
   ## The zone's funder sends `amount` to `id`. `zone` is the sequencer's URL (or local|testnet).
-  ## `key` is the account's x-only key: LEZ v0.4 admits an account no one has used yet only by it.
+  ## `key` admits an account no one has used yet on LEZ v0.4: its 33-byte initial key state on
+  ## v0.4.1 (Keystore.lezMemberKeyState04 at nonce 0), its x-only key on v0.4.0-rc3.
   let (o, code) = execCmdEx(quoteShell(funderScript) & " --zone " & quoteShell(zone) & " fund " &
-                            toHex(id) & " " & amount & (if key.len == 32: " " & toHex(key) else: ""))
+                            toHex(id) & " " & amount & (if key.len in [32, 33]: " " & toHex(key) else: ""))
   doAssert code == 0, "the zone's funder could not send (infra/lez/funder.sh --zone " & zone & " account): " & o
 
 proc deployFrom*(zone, bin: string): string =

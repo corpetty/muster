@@ -25,29 +25,29 @@
 ##      into the room; Bob reads it there;
 ##   9. the recovered note is spendable: a further payment settles from it.
 ##
-## On v0.4, with D19's rotation (§13) on a program that can rotate:
-##   MUSTER_LEZ_VERSION=v0.4.0-rc3 infra/lez/localnet.sh
-##   infra/lez/localnet.sh deploy programs/lez-msig/lez04/artifacts/msig.bin        # the deployed program
-##   infra/lez/localnet.sh deploy programs/lez-msig/lez04/artifacts/msig-next.bin   # the next one
-##   (cd programs/lez-msig/lez04 && cargo build --release -p msig_host04 --bin msig_exec04)
-##   MUSTER_LEZ_VERSION=v0.4.0-rc3 TEST_TIMEOUT=5400 MUSTER_LEZ_MSIG_PROGRAM=<msig.bin's> \
-##     MUSTER_LEZ_MSIG_NEXT_PROGRAM=<msig-next.bin's> TEST_ARGS=http://127.0.0.1:3040 module/tests/run-suite.sh e2e lez_msig_private
-## (with only msig-next.bin deployed, MUSTER_LEZ_MSIG_PROGRAM naming it, every step runs there).
+## On LEZ v0.4.1, the one v0.4 guest (it can rotate, D19, §13):
+##   MUSTER_LEZ_VERSION=v0.4.1 infra/lez/localnet.sh
+##   MUSTER_LEZ_VERSION=v0.4.1 infra/lez/localnet.sh deploy programs/lez-msig/lez04/artifacts/msig.bin
+##   (cd programs/lez-msig/lez04 && CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true cargo build --release -p msig_host04 --bin msig_exec04)
+##   MUSTER_LEZ_VERSION=v0.4.1 TEST_TIMEOUT=5400 MUSTER_LEZ_MSIG_PROGRAM=<its hex> \
+##     TEST_ARGS=http://127.0.0.1:3040 module/tests/run-suite.sh e2e lez_msig_private
+## (MUSTER_LEZ_MSIG_NEXT_PROGRAM, from the rc3 line's two guests, still names a separate program
+## for §13 when set.)
 ##
-## On LEZ v0.4 (exo-05f; MUSTER_LEZ_VERSION=v0.4.0-rc3, the prover lez04's msig_exec04) every
+## On LEZ v0.4 (exo-05f; MUSTER_LEZ_VERSION=v0.4.1, the prover lez04's msig_exec04) every
 ## transaction pays its fee inside its proof from the group's fee account (D17): before Create,
 ## Alice tops it up from her own public account, and each transaction's new fee note is sealed
 ## into the room beside the multisig's. The payee is an account with a key, since v0.4 admits a
-## fresh public account only by its key. Also on v0.4: 10. a private payee; 11. a deposit from outside
+## fresh public account only by its key (on v0.4.1 its initial key state, keys04.nim). Also on v0.4: 10. a private payee; 11. a deposit from outside
 ## the group; 12. a Call from the room (exo-0db), after every member reads the fee account's balance
 ## against the next transaction's reserve (exo-8ef) and, when it cannot pay it, Alice tops it up.
-## 13. removing a member rotates the multisig (D19, exo-3dc), on the program that can rotate
-## (artifacts/msig-next.bin: MUSTER_LEZ_MSIG_NEXT_PROGRAM, or the only program when it is that one),
+## 13. removing a member rotates the multisig (D19, exo-3dc), on the program (or on
+## MUSTER_LEZ_MSIG_NEXT_PROGRAM when it names another),
 ## in a fresh room: Alice proposes removing Carol, the new group secret sealed to Alice and Bob only;
 ## Bob re-derives the successor and approves; Bob settles: the fee account swept, then ONE transaction
 ## retires the vault and moves it, 5000, to the successor; Carol opens nothing of it and the room
 ## re-keys her out; the remaining two pay from the successor; an outsider's late deposit to the
-## retired address is swept forward. On the deployed program (which predates rotation) the prover
+## retired address is swept forward. On a program that cannot rotate (rc3's deployed one) the prover
 ## refuses a rotation: its multisigs move by migration (D11).
 ## 14. on the successor, a time lock: a 2-of-2 removes Bob, who approves his own removal; the threshold
 ## falls to 1 of 1; the rotation is queued as an ordinary instruction and executed, after the lock, as
@@ -62,6 +62,7 @@ import ../src/drivers/kinds
 import ../src/drivers/lez_msig
 import ../src/lez/msig
 import ../src/lez/tx as leztx       # publicAccountId
+import ../src/lez/keys04            # v0.4.1's public accounts
 import ../src/bitcoin/tx                 # toHex / hexToBytes
 import ../src/crypto/keystore
 import ../src/wallet/types
@@ -104,6 +105,21 @@ proc waitFor(what: string, cond: proc(): bool, seconds = 300) =
   while not cond():
     doAssert epochTime() < until, "timed out waiting for " & what
     sleep(2000)
+
+proc outsiderPays(ks: Keystore, payer, to: seq[byte], amount: UInt128): string =
+  ## A public payment of `amount` from `payer` (the PayerLabel account of `ks`) to `to`, as any
+  ## outsider makes it (LEZ v0.4.1): the payer's native balance, declared Signer; its witness
+  ## entry at its nonce, signed over the message bound to the zone and its next key.
+  let nonce = rpc.getAccount04(payer).nonce
+  var m = LezMessage4(root: nativeActor(payer, signer = true),
+                      message: nativeTransfer04(to, amount),
+                      actors: @[nativeActor(payer, signer = true)],
+                      nonces: @[(account: payer, nonce: nonce)],
+                      fee: some LezFee(payer: payer, gasLimit: 200_000, tip: 0,
+                                       maxFee: (202_000'u64 * rpc.feeCeiling() * 2).stuint(128)))
+  let next = ks.lezMemberKeyState04(PayerLabel, nonce + 1.u128)
+  let h = messageWithKeys(m, rpc.getZoneId(), @[next])
+  rpc.sendTransaction(leeTxPublic(m, @[LezWitness4(authData: ks.lezMemberAuth04(PayerLabel, nonce, h), next: next)]))
 
 # ── 1. the ceremony, private ───────────────────────────────────────────────────
 let zone = tagged("muster-msig/v1/zone", cast[seq[byte]]("lez:local"))
@@ -150,7 +166,8 @@ let chains = @[chainFor(0), chainFor(1), chainFor(2)]
 let a = chains[0].derive()
 doAssert chains[1].derive() == a, "every member derives the same private PDA"
 doAssert a != multisigPublic(program, createKey), "not the public posture's address"
-fundFrom(url, chains[0].payer(), e2eFund(), kss[0].lezMemberKey(PayerLabel))
+fundFrom(url, chains[0].payer(), e2eFund(),
+         (if v04: kss[0].lezMemberKeyState04(PayerLabel, 0.u128) else: kss[0].lezMemberKey(PayerLabel)))
 waitFor("Alice's account funded", proc(): bool = rpc.getAccount04(chains[0].payer()).balance > 0.u128)
 if v04:
   # the group's fee account, topped up from Alice's own account; it pays its own first fee
@@ -198,9 +215,10 @@ doAssert chains[2].readMsig(a).balance == 5000.u128, "Carol reads the deposit fr
 echo "3. Alice deposited 5000 from her own account, signed in her keystore; every member reads it OK"
 
 # ── 4. propose, approve, settle ───────────────────────────────────────────────
-let recipient = (if v04: leztx.publicAccountId(kss[0].lezMemberKey("lez-msig-e2e/recipient")) else: hexToBytes("0d".repeat(32)))
+let recipientKey = kss[0].lezMemberKeyState04("lez-msig-e2e/recipient", 0.u128)   # its initial key (v0.4.1)
+let recipient = (if v04: accountIdOfKeyState04(recipientKey) else: hexToBytes("0d".repeat(32)))
 if v04:
-  fundFrom(url, recipient, "1", kss[0].lezMemberKey("lez-msig-e2e/recipient"))
+  fundFrom(url, recipient, "1", recipientKey)
   waitFor("the payee exists", proc(): bool = rpc.getAccount04(recipient).balance > 0.u128)
 let before = rpc.getAccount(recipient).balance
 var seqNo = 100'u64
@@ -341,15 +359,7 @@ if v04:
   # transaction collects it, from the cursor the room carries beside the note
   let payer = chains[0].payer()
   let before11 = chains[0].readMsig(a).balance
-  var m = LezMessage4(root: LezActor(account: payer, program: NativeTokenProgram),
-                      message: nativeTransfer04(a, 2500.u128),
-                      actors: @[LezActor(account: payer, program: NativeTokenProgram)],
-                      nonces: @[(account: payer, nonce: rpc.getAccount04(payer).nonce)],
-                      fee: some LezFee(payer: payer, gasLimit: 200_000, tip: 0,
-                                       maxFee: (202_000'u64 * rpc.feeCeiling() * 2).stuint(128)))
-  let h = messageHash(m)
-  let ws = @[LezWitness(signature: kss[0].lezMemberSign(PayerLabel, h), xonly: kss[0].lezMemberKey(PayerLabel))]
-  let sent = rpc.sendTransaction(leeTxPublic(m, ws))
+  let sent = outsiderPays(kss[0], payer, a, 2500.u128)
   waitFor("the outsider's deposit", proc(): bool = rpc.getTransaction(sent).known)
   let take = propose(0, MsigAction(kind: akTransfer, to: recipient, amount: 100.u128))
   approve(1, take)
@@ -643,15 +653,7 @@ if v04:
 
     # ── a late deposit to the retired address, swept forward ──
     let payer = old[0].payer()
-    var m = LezMessage4(root: LezActor(account: payer, program: NativeTokenProgram),
-                        message: nativeTransfer04(a13, 700.u128),
-                        actors: @[LezActor(account: payer, program: NativeTokenProgram)],
-                        nonces: @[(account: payer, nonce: rpc.getAccount04(payer).nonce)],
-                        fee: some LezFee(payer: payer, gasLimit: 200_000, tip: 0,
-                                         maxFee: (202_000'u64 * rpc.feeCeiling() * 2).stuint(128)))
-    let h = messageHash(m)
-    let ws = @[LezWitness(signature: kss[0].lezMemberSign(PayerLabel, h), xonly: kss[0].lezMemberKey(PayerLabel))]
-    let late = rpc.sendTransaction(leeTxPublic(m, ws))
+    let late = outsiderPays(kss[0], payer, a13, 700.u128)
     waitFor("the late deposit to the retired address", proc(): bool = rpc.getTransaction(late).known)
     let steward = sweepSteward(rec)
     let si = (if steward == ids13[0]: 0 else: 1)

@@ -37,7 +37,8 @@ The LEZ *wallet* rails (public / shield / deshield / private transfers) live in
   allowance), held above every step measured on LEE's own state (`tests/vectors/lez-msig/v04-gas.json`
   from `programs/lez-msig/lez04/host/tests/v04_gas.rs`) by `msig_gas_test`. Also a private
   multisig's fee account (exo-8ef): `privateReserve`, what the next private transaction takes from it
-  (fee_core's private fee at getFeeState's ceilings, as the executor prices it), and
+  at most (fee_core's private fee at getFeeState's ceilings, its size bounded by LEZ v0.4.1's fixed
+  proof size plus 16 KiB; the executor pays the size it measures), and
   `feeAccountStatus`, its balance from the newest fee note against that reserve.
 - `quest.nim`: the quest record program's on-chain objects (exo-267.7, its source in
   `programs/lez-quest`, design `docs/design/lez-quest-program.md`): `QuestRecord` in its borsh
@@ -53,10 +54,15 @@ The LEZ *wallet* rails (public / shield / deshield / private transfers) live in
   - The BIP-340 witness set, the transaction hash, the `sendTransaction` payload, and a
     program deployment.
   - It is held to vectors that LEZ's own crates generated (`tests/vectors/lez-tx-v024`).
-  - The v0.3.0 message (`LezMessage3`) and the v0.4.0-rc3 one (`LezMessage4`: public actors, a
-    nonce map, admission evidence), the latter held to `tests/vectors/lez-msig/v04.json` from
-    LEZ v0.4's crates (`programs/lez-msig/lez04/host/src/bin/msig_vectors04.rs`). Traps:
+  - The v0.3.0 message (`LezMessage3`) and the v0.4.1 one (`LezMessage4`: public actors each with
+    its authority, a nonce map, the fee, admission evidence; `messageWithKeys`, the value signed in
+    a zone; `LezWitness4` entries), the latter held to `tests/vectors/lez-msig/v04.json` from
+    LEZ v0.4.1's crates (`programs/lez-msig/lez04/host/src/bin/msig_vectors04.rs`). Traps:
     `docs/labbook/lez-v04-port.md`.
+- `keys04.nim`: LEZ v0.4.1's public-account keys, pure: a key per nonce from the account's secret,
+  its 33-byte key state, the account id from the nonce-0 one, a witness's authentication data.
+  The keystore holds the secret (`Keystore.lezMemberKeyState04` / `lezMemberAuth04`). Held to the
+  same vectors.
 
 Rules:
 - Every layout cites the upstream file and revision it was read from. A live chain is the

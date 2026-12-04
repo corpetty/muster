@@ -57,7 +57,7 @@
     },
     {
       "name": "lez_msig_v04_module",
-      "version": "~0.2.0"
+      "version": "~0.3.0"
     }
   ],
   "dependency_overrides": {
