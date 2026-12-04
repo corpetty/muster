@@ -10,16 +10,18 @@
 use std::collections::BTreeMap;
 
 use key_protocol::key_management::group_key_holder::GroupKeyHolder;
-use lee::{PrivateKey, PublicKey, PublicTransaction, V03State};
+use lee::{PublicTransaction, V03State};
 use lee_core::{
     account::{Account, AccountId, ActorState, Nonce},
-    program::{immutable_mirror_commitment, ProgramHeader, ProgramSegment, PROGRAM_LOADER_ACCOUNT_ID},
+    program::{immutable_mirror_commitment, ProgramHeader, PROGRAM_LOADER_ACCOUNT_ID},
     ProgramImageClaim,
 };
+#[allow(unused_imports)]
+use lee::test_utils::{privacy_witness_for, signed_by, witness_for, TestSigner};
 use msig_core::sign::Signer;
 use msig_core::*;
 use msig_host04::{program, Msig};
-use program_loader_core::{Message as LoaderMessage, MAX_SEGMENT_DATA_LEN};
+use program_loader_core::{LoaderActorState as _, Message as LoaderMessage, ProgramSegment, MAX_SEGMENT_DATA_LEN};
 
 const ZONE: Key = [0x2e; 32];
 
@@ -38,17 +40,17 @@ fn deploy(state: &mut V03State) -> (AccountId, ProgramHeader) {
             Account::default().with_actor_state(PROGRAM_LOADER_ACCOUNT_ID, ActorState::from(seg.to_loader_actor_state())),
         );
     }
-    let key = PrivateKey::try_new([0x11; 32]).unwrap();
-    let header = AccountId::from(&PublicKey::new_from_private_key(&key));
+    let key = TestSigner::new(0x11);
+    let header = key.account_id();
     let actor = lee_core::account::Actor::new(header, PROGRAM_LOADER_ACCOUNT_ID);
     let msg = lee::public_transaction::Message::try_new(
         actor,
-        vec![actor],
+        signed_by(vec![actor], [header]),
         BTreeMap::from([(header, Nonce(0))]),
         LoaderMessage::CreateHeader { first_segment: ids[0], immutable: true },
     )
     .unwrap();
-    let tx = PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::for_message(&msg, &[&key]));
+    let tx = PublicTransaction::new(msg.clone(), witness_for(&msg, &[&key]));
     state.transition_from_public_transaction(&tx, 1, 0).expect("the immutable header deploys");
     (header, ProgramHeader { image_id: program().id(), program_first_segment: ids[0], immutable: true })
 }
@@ -64,7 +66,7 @@ fn create(m: &Msig) -> lee::PrivacyPreservingTransaction {
         targets: vec![],
         limits: vec![],
     };
-    m.private_tx(Instruction::Create { zone: ZONE, config }, None, None, Default::default()).expect("proves").signed(&[])
+    m.private_tx(Instruction::Create { zone: ZONE, config }, None, None, Default::default()).expect("proves").signed(&[0; 32], &[])
 }
 
 fn claims(tx: &lee::PrivacyPreservingTransaction) -> Vec<ProgramImageClaim> {

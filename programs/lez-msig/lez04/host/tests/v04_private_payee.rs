@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use key_protocol::key_management::{group_key_holder::GroupKeyHolder, secret_holders::PrivateKeyHolder};
 use lee::{
     privacy_preserving_transaction::{circuit::ProgramCatalog, message::Message, witness_set::WitnessSet},
-    PrivacyPreservingTransaction, PrivateKey, ProvingInput, PublicExecutionContext, PublicKey, Recipient,
-    SenderPresentation, Simulation, TransactionEntry, V03State,
+    PrivacyPreservingTransaction, ProvingInput, PublicExecutionContext, Recipient,
+    Authority, SenderPresentation, Simulation, TransactionEntry, V03State,
 };
 use lee_core::{
     account::{Account, AccountId, Actor},
@@ -23,6 +23,8 @@ use lee_core::{
     Commitment, DummyOutput, EncryptionScheme, FeeTransfer, MembershipProof, MessageWitness, NullifierWitness,
     PrivateAccountKind, PrivateWitness, RegularKey, SharedSecretKey, WitnessKind, DUMMY_COMMITMENT_HASH,
 };
+#[allow(unused_imports)]
+use lee::test_utils::{privacy_witness_for, signed_by, witness_for, TestSigner};
 use msig_core::sign::Signer;
 use msig_core::*;
 use msig_host04::{native_state, program, vault_balance, Msig, PrivateFee, Proven};
@@ -53,9 +55,9 @@ impl Room {
     fn states(&self, ids: &[AccountId]) -> HashMap<Actor, lee_core::account::ActorState> {
         ids.iter().map(|id| (Actor::native_balance(*id), native_state(&self.state.get_account_by_id(*id)))).collect()
     }
-    fn land(&mut self, p: Proven, keys: &[&PrivateKey]) -> PrivacyPreservingTransaction {
+    fn land(&mut self, p: Proven, keys: &[&TestSigner]) -> PrivacyPreservingTransaction {
         self.block += 1;
-        let tx = p.signed(keys);
+        let tx = signed(&p, keys);
         self.state.transition_from_privacy_preserving_transaction(&tx, self.block, self.block * 1000).expect("accepted");
         if p.post.is_some() {
             self.note = p.post;
@@ -76,11 +78,11 @@ fn setup() -> (Room, Vec<Signer>) {
     let group = GroupKeyHolder::new();
     let m = Msig::private(AccountId::new([0xa4; 32]), &program().id(), rand::random(), &group);
     let s: Vec<Signer> = (0..3).map(|_| Signer::random()).collect();
-    let depositor = PrivateKey::try_new([7; 32]).unwrap();
-    let dep = AccountId::from(&PublicKey::new_from_private_key(&depositor));
+    let depositor = TestSigner::new(7);
+    let dep = depositor.account_id();
     let inbox = AccountId::new(INBOX);
     let state = V03State::new()
-        .with_named_programs([(m.program, program())])
+        .with_programs_at([(m.program, program(), false)])
         .with_public_account_balances([(inbox, 1), (dep, 100_000)]);
     let mut r = Room { state, m, note: None, fee_note: Account::default(), block: 0 };
     let p = r.m.top_up_fee_tx(dep, 0, 1_000, None, FEE, inbox, r.states(&[dep, inbox])).unwrap();
@@ -138,6 +140,7 @@ fn a_private_payee_is_paid_by_a_sealed_message_it_alone_claims() {
         kind: WitnessKind::Regular(RegularKey::Authorized(payee.authorization_secret_key)),
         nullifier: NullifierWitness::Init { commitment_root: DUMMY_COMMITMENT_HASH },
         address_openings: Default::default(),
+        signer_programs: Default::default(),
     };
     let input = ProvingInput {
         claims: vec![],
@@ -146,22 +149,32 @@ fn a_private_payee_is_paid_by_a_sealed_message_it_alone_claims() {
             membership_proof: r.state.get_proof_for_position(*position).expect("the message's leaf"),
             filler: DummyOutput::default(),
         }),
-        public_context: PublicExecutionContext::new(vec![Actor::native_balance(inbox)], []),
+        public_context: PublicExecutionContext::new(vec![(Actor::native_balance(inbox), Authority::None)], []),
         private_witnesses: vec![witness],
         dummy_inputs: vec![], ciphertext_padding: None, recoveries: vec![], private_promotions: Default::default(),
-        fee: Some(FeeTransfer { payer: address, recipient: inbox, amount: FEE, refund_to: None }),
+        fee: Some(FeeTransfer { payer: address, recipient: inbox, amount: FEE, refund_to: None, tip: 0 }),
     };
     let sim = Simulation { public_actor_states: r.states(&[inbox]), admitted_accounts: None };
     let (output, proof) = lee::execute_and_prove(input, &sim, &ProgramCatalog::default(),
         |_| SenderPresentation::Canonical, |_, _| false,
-        |b| Err(lee::error::LeeError::InvalidInput(format!("no seal {:?}", b.to)))).expect("the claim proves");
-    let note = output.execution.private_actions.iter().find_map(|a| {
+        lee::test_utils::no_seal).expect("the claim proves");
+    let actions = &output.execution.private_actions;
+    let note = actions.iter().find_map(|a| {
         let ss = SharedSecretKey::decapsulate(&a.encrypted_post_state.epk, &vk.d, &vk.z)?;
-        let (_, acc) = EncryptionScheme::decrypt(&a.encrypted_post_state.ciphertext, &ss, &a.nullifier)?;
-        output.execution.private_actions.iter().any(|x| x.commitment == Commitment::new(&address, &acc)).then_some(acc)
+        actions.iter().find_map(|x| {
+            let (_, acc) = EncryptionScheme::decrypt(&a.encrypted_post_state.ciphertext, &ss, &x.commitment)?;
+            (x.commitment == Commitment::new(&address, &acc)).then_some(acc)
+        })
     }).expect("the payee's new note");
     let message = Message::from_circuit_output(Default::default(), output);
-    let claim = PrivacyPreservingTransaction::new(message.clone(), WitnessSet::for_message(&message, proof, &[]));
+    let claim = PrivacyPreservingTransaction::new(message.clone(), WitnessSet::sign(&message, proof, &[0; 32], &[]));
     r.state.transition_from_privacy_preserving_transaction(&claim, r.block + 1, (r.block + 1) * 1000).expect("the claim lands");
     assert_eq!(vault_balance(&note), 1_200 - FEE, "the payee holds the payment less its own fee");
+}
+
+/// A proven private transaction signed by its public signers (LEZ v0.4.1: each signs the message
+/// bound to the zone, here LEE's default, and to every signer's next key).
+#[allow(dead_code)]
+fn signed(p: &Proven, keys: &[&TestSigner]) -> lee::PrivacyPreservingTransaction {
+    lee::PrivacyPreservingTransaction::new(p.message.clone(), privacy_witness_for(&p.message, p.proof.clone(), keys))
 }

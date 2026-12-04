@@ -14,7 +14,7 @@ use key_protocol::key_management::{group_key_holder::GroupKeyHolder, secret_hold
 use lee::{
     privacy_preserving_transaction::{circuit::ProgramCatalog, message::Message, witness_set::WitnessSet},
     test_utils::no_seal,
-    PrivacyPreservingTransaction, ProvingInput, PublicExecutionContext, RootCall, SenderPresentation, Simulation,
+    Authority, PrivacyPreservingTransaction, ProvingInput, PublicExecutionContext, RootCall, SenderPresentation, Simulation,
     TransactionEntry, V03State,
 };
 use lee_core::{
@@ -23,6 +23,8 @@ use lee_core::{
     Commitment, FeeTransfer, MembershipProof, Nullifier, NullifierWitness, PrivateWitness, RegularKey, WitnessKind,
     DUMMY_COMMITMENT_HASH,
 };
+#[allow(unused_imports)]
+use lee::test_utils::{privacy_witness_for, signed_by, witness_for, TestSigner};
 use msig_core::sign::Signer;
 use msig_core::*;
 use msig_host04::{fee_derivation_id, program, Msig};
@@ -79,7 +81,7 @@ fn zone(g: &Group, balance: u128) -> (V03State, Account, MembershipProof) {
     let commitment = Commitment::new(&fee_id, &note);
     let unrelated = Nullifier::for_account_update(&Commitment::new(&AccountId::new([1; 32]), &Account::default()), &[3; 32]);
     let state = V03State::new()
-        .with_named_programs([(g.m.program, program())])
+        .with_programs_at([(g.m.program, program(), false)])
         .with_public_account_balances([(AccountId::new(INBOX), 1)])
         .with_private_accounts([(commitment.clone(), unrelated)]);
     let proof = state.get_proof_for_commitment(&commitment).expect("the fee note is in the set");
@@ -101,6 +103,7 @@ fn private_create(
         kind: WitnessKind::Pda { nsk: g.pda.nullifier_secret_key(), binding: (g.m.program, msig_v04::seed(&g.m.create_key)) },
         nullifier: NullifierWitness::Init { commitment_root: DUMMY_COMMITMENT_HASH },
         address_openings: Default::default(),
+        signer_programs: Default::default(),
     };
     let inbox = Actor::native_balance(AccountId::new(INBOX));
     let mut witnesses = vec![pda];
@@ -108,20 +111,20 @@ fn private_create(
     let input = ProvingInput {
         claims: vec![],
         root: TransactionEntry::Sync(RootCall { to: g.m.root(), message }),
-        public_context: PublicExecutionContext::new(vec![inbox], []),
+        public_context: PublicExecutionContext::new(vec![(inbox, Authority::None)], []),
         private_witnesses: witnesses,
         dummy_inputs: vec![],
         ciphertext_padding: None,
         recoveries: vec![],
         private_promotions: Default::default(),
-        fee: Some(FeeTransfer { payer, recipient: inbox.account_id, amount: FEE, refund_to: None }),
+        fee: Some(FeeTransfer { payer, recipient: inbox.account_id, amount: FEE, refund_to: None, tip: 0 }),
     };
     let simulation = Simulation { public_actor_states: [(inbox, encode_balance(1))].into(), admitted_accounts: None };
     let programs = ProgramCatalog::from([(g.m.program, program())]);
     let (output, proof) =
         lee::execute_and_prove(input, &simulation, &programs, |_| SenderPresentation::Canonical, |_, _| false, no_seal)?;
     let message = Message::from_circuit_output(BTreeMap::<AccountId, Nonce>::new(), output);
-    let witness_set = WitnessSet::for_message(&message, proof, &[]);
+    let witness_set = WitnessSet::sign(&message, proof, &[0; 32], &[]);
     Ok(PrivacyPreservingTransaction::new(message, witness_set))
 }
 
@@ -132,6 +135,7 @@ fn fee_witness(k: &PrivateKeyHolder, kind: RegularKey, note: Account, proof: Mem
         kind: WitnessKind::Regular(kind),
         nullifier: NullifierWitness::Update { account: note, membership_proof: proof },
         address_openings: Default::default(),
+        signer_programs: Default::default(),
     }
 }
 

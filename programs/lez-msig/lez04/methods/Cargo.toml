@@ -7,7 +7,7 @@ description = "Embeds the deployed lez-msig v0.4 guest (artifacts/msig.bin) and 
 
 [build-dependencies]
 risc0-build.workspace = true
-risc0-binfmt = "=3.0.4"
+risc0-binfmt = "=3.0.6"
 
 [package.metadata.risc0]
 methods = ["guest"]

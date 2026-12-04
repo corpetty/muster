@@ -1,4 +1,4 @@
-//! The v0.4 program on LEE's own state machine (`V03State` at LEZ v0.4.0-rc3; the type kept
+//! The v0.4 program on LEE's own state machine (`V03State` at LEZ v0.4.1; the type kept
 //! its name), no sequencer: the public posture end to end (roadmap M3, exo-0d3.9). The rules
 //! are msig_core's, tested there; this holds the actor adapter:
 //! - Create on a fresh public PDA, admitted by evidence that it is the PDA;
@@ -10,8 +10,10 @@
 
 use std::collections::BTreeMap;
 
-use lee::{PrivateKey, PublicKey, PublicTransaction, V03State};
+use lee::{PublicTransaction, V03State};
 use lee_core::account::{AccountId, Actor, Nonce};
+#[allow(unused_imports)]
+use lee::test_utils::{privacy_witness_for, signed_by, witness_for, TestSigner};
 use msig_core::sign::Signer;
 use msig_core::*;
 use msig_host04::{program, vault_balance, Msig, Placement, ProgramInstruction};
@@ -42,7 +44,7 @@ fn execute(p: &Proposal, s: &[Signer], who: &[usize]) -> Instruction {
 /// A fee-exempt public transaction: LEE's own state charges no fee (the sequencer does).
 fn tx(m: &Msig, op: Instruction) -> PublicTransaction {
     let msg = m.public_message(op, BTreeMap::new(), None);
-    PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::for_message(&msg, &[]))
+    PublicTransaction::new(msg.clone(), witness_for(&msg, &[]))
 }
 
 fn refused<T: std::fmt::Debug>(r: Result<T, lee::error::LeeError>, code: &str) {
@@ -61,7 +63,7 @@ fn setup(k: u32, timelock_ms: u64, limits: Vec<SpendingLimit>) -> Pub {
     let s: Vec<Signer> = (0..3).map(|_| Signer::random()).collect();
     let recipient = AccountId::new([0x0e; 32]);
     let mut state = V03State::new()
-        .with_named_programs([(m.program, program())])
+        .with_programs_at([(m.program, program(), false)])
         .with_public_account_balances([(recipient, 1)]);
     let mut c = config(&s, k, timelock_ms);
     c.limits = limits;
@@ -100,7 +102,7 @@ fn nothing_moves_before_create() {
     let m = Msig::public(AccountId::new(P), rand::random());
     let s: Vec<Signer> = (0..1).map(|_| Signer::random()).collect();
     let mut state = V03State::new()
-        .with_named_programs([(m.program, program())])
+        .with_programs_at([(m.program, program(), false)])
         .with_public_account_balances([(m.account(), 500), (AccountId::new([0x0e; 32]), 1)]);
     let p = proposal(&m, &s, 0, 0, Action::Transfer { to: [0x0e; 32], amount: 500 });
     refused(state.transition_from_public_transaction(&tx(&m, execute(&p, &s, &[0])), 1, 0), "not-initialised");
@@ -117,14 +119,14 @@ fn a_state_anywhere_but_its_pda_is_refused() {
     let forged = ProgramInstruction { create_key: [9; 32], placement: Placement::Public, op: execute(&p, &t.s, &[0]) };
     let actors = t.m.public_actors(&execute(&p, &t.s, &[0]));
     let msg = lee::public_transaction::Message::new(
-        t.m.root(), lee::program::Program::serialize_message(forged).unwrap(), actors, BTreeMap::new(), None, vec![]);
-    let forged_tx = PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::for_message(&msg, &[]));
+        t.m.root(), lee::program::Program::serialize_message(forged).unwrap(), signed_by(actors, []), BTreeMap::new(), None, vec![]);
+    let forged_tx = PublicTransaction::new(msg.clone(), witness_for(&msg, &[]));
     refused(t.state.transition_from_public_transaction(&forged_tx, 2, 0), "wrong-account");
 
     // a counterfeit multisig: a member's own public account, sent a Create naming the real
     // create key; the account is not the PDA, so the actor refuses
-    let key = PrivateKey::try_new([7; 32]).unwrap();
-    let own = AccountId::from(&PublicKey::new_from_private_key(&key));
+    let key = TestSigner::new(7);
+    let own = key.account_id();
     t.state.force_insert_account(own, lee_core::account::Account::default());
     let ins = ProgramInstruction {
         create_key: t.m.create_key,
@@ -133,8 +135,8 @@ fn a_state_anywhere_but_its_pda_is_refused() {
     };
     let msg = lee::public_transaction::Message::new(
         Actor::new(own, t.m.program), lee::program::Program::serialize_message(ins).unwrap(),
-        [Actor::new(own, t.m.program)], BTreeMap::from([(own, Nonce(0))]), None, vec![]);
-    let tx2 = PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::for_message(&msg, &[&key]));
+        signed_by([Actor::new(own, t.m.program)], [own]), BTreeMap::from([(own, Nonce(0))]), None, vec![]);
+    let tx2 = PublicTransaction::new(msg.clone(), witness_for(&msg, &[&key]));
     refused(t.state.transition_from_public_transaction(&tx2, 2, 0), "wrong-account");
 }
 

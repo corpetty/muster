@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 
 use lee::{PublicTransaction, V03State, ValidatedStateDiff};
 use lee_core::account::AccountId;
+#[allow(unused_imports)]
+use lee::test_utils::{privacy_witness_for, signed_by, witness_for, TestSigner};
 use msig_core::sign::Signer;
 use msig_core::*;
 use msig_host04::{program, Msig};
@@ -37,7 +39,7 @@ fn config(s: &[Signer], k: u32, timelock_ms: u64) -> Config {
 
 fn tx(m: &Msig, op: Instruction) -> PublicTransaction {
     let msg = m.public_message(op, BTreeMap::new(), None);
-    PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::for_message(&msg, &[]))
+    PublicTransaction::new(msg.clone(), witness_for(&msg, &[]))
 }
 
 /// Applies `op` and returns the cycles it metered; it must succeed.
@@ -54,7 +56,7 @@ fn setup(n: usize, k: u32, timelock_ms: u64) -> (V03State, Msig, Vec<Signer>, u6
     let m = Msig::public(AccountId::new(P), rand::random());
     let s: Vec<Signer> = (0..n).map(|_| Signer::random()).collect();
     let mut state = V03State::new()
-        .with_named_programs([(m.program, program())])
+        .with_programs_at([(m.program, program(), false)])
         .with_public_account_balances([(AccountId::new(TO), 1)]);
     let c = metered(&mut state, &m, Instruction::Create { zone: ZONE, config: config(&s, k, timelock_ms) }, 1, 0);
     let mut a = state.get_account_by_id(m.account());

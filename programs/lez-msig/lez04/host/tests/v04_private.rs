@@ -13,11 +13,13 @@
 use std::collections::HashMap;
 
 use key_protocol::key_management::group_key_holder::GroupKeyHolder;
-use lee::{PrivateKey, PublicKey, V03State};
+use lee::{V03State};
 use lee_core::{
     account::{Account, AccountId, Actor},
     Commitment, MembershipProof,
 };
+#[allow(unused_imports)]
+use lee::test_utils::{privacy_witness_for, signed_by, witness_for, TestSigner};
 use msig_core::sign::Signer;
 use msig_core::*;
 use msig_host04::{native_state, program, vault_balance, Msig, PrivateFee, Proven};
@@ -47,7 +49,7 @@ struct Room {
     s: Vec<Signer>,
     note: Option<Account>,
     fee_note: Account,
-    depositor: PrivateKey,
+    depositor: TestSigner,
     block: u64,
 }
 
@@ -77,9 +79,9 @@ impl Room {
     }
 
     /// Applies a proven transaction and carries its notes forward.
-    fn land(&mut self, p: Proven, keys: &[&PrivateKey]) {
+    fn land(&mut self, p: Proven, keys: &[&TestSigner]) {
         self.block += 1;
-        self.state.transition_from_privacy_preserving_transaction(&p.signed(keys), self.block, self.block * 1000).expect("the zone accepts it");
+        self.state.transition_from_privacy_preserving_transaction(&signed(&p, keys), self.block, self.block * 1000).expect("the zone accepts it");
         if p.post.is_some() {
             self.note = p.post;
         }
@@ -96,10 +98,10 @@ fn setup() -> Room {
     let group = GroupKeyHolder::new();
     let m = Msig::private(AccountId::new(P), &program().id(), rand::random(), &group);
     let s: Vec<Signer> = (0..3).map(|_| Signer::random()).collect();
-    let depositor = PrivateKey::try_new([7; 32]).unwrap();
-    let dep_id = AccountId::from(&PublicKey::new_from_private_key(&depositor));
+    let depositor = TestSigner::new(7);
+    let dep_id = depositor.account_id();
     let state = V03State::new()
-        .with_named_programs([(m.program, program())])
+        .with_programs_at([(m.program, program(), false)])
         .with_public_account_balances([(AccountId::new(INBOX), 1), (AccountId::new(PAYEE), 1), (dep_id, 10_000)]);
     Room { state, m, s, note: None, fee_note: Account::default(), depositor, block: 0 }
 }
@@ -127,8 +129,8 @@ fn the_private_vault_end_to_end_each_step_paying_its_fee() {
     let payee = AccountId::new(PAYEE);
 
     // the group's fee account, topped up from a public account: its first fee comes out of the credit
-    let dep = AccountId::from(&PublicKey::new_from_private_key(&r.depositor));
-    let depositor = PrivateKey::try_new([7; 32]).unwrap();
+    let dep = r.depositor.account_id();
+    let depositor = TestSigner::new(7);
     let p = r.m.top_up_fee_tx(dep, 0, 1_000 + FEE, None, FEE, inbox, r.states(&[dep, inbox])).expect("top-up proves");
     r.land(p, &[&depositor]);
     assert_eq!(vault_balance(&r.fee_note), 1_000, "the fee account holds the top-up less its own fee");
@@ -166,4 +168,11 @@ fn the_private_vault_end_to_end_each_step_paying_its_fee() {
     let e = format!("{:?}", r.m.private_tx(execute(&r, &pay, &[0, 1]), r.pre(), Some(r.fee()), r.states(&[payee, inbox])).err().expect("refused"));
     assert!(e.contains("nonce-spent"), "got: {e}");
     assert_eq!(vault_balance(r.note.as_ref().unwrap()), 3_800, "nothing moved");
+}
+
+/// A proven private transaction signed by its public signers (LEZ v0.4.1: each signs the message
+/// bound to the zone, here LEE's default, and to every signer's next key).
+#[allow(dead_code)]
+fn signed(p: &Proven, keys: &[&TestSigner]) -> lee::PrivacyPreservingTransaction {
+    lee::PrivacyPreservingTransaction::new(p.message.clone(), privacy_witness_for(&p.message, p.proof.clone(), keys))
 }

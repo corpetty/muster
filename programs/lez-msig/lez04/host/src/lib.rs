@@ -23,13 +23,16 @@ use lee::{
     fees::FeeDeclaration,
     privacy_preserving_transaction::{circuit::{ProgramCatalog, Proof}, message::Message as PpMessage, witness_set::WitnessSet as PpWitnessSet},
     program::Program,
-    public_transaction, PrivacyPreservingTransaction, PrivateKey, ProgramId, ProvingInput, PublicAccountEvidence,
-    PublicExecutionContext, PublicKey, Recipient, RecipientEncryption, Signature, RootCall, SenderPresentation, Simulation, TransactionEntry,
+    public_transaction::{self, WitnessEntry},
+    signature::{PublicAccountSecret, Schnorr, SignatureScheme as _, Signer},
+    Authority, PrivacyPreservingTransaction, ProgramId, ProvingInput, PublicAccountEvidence, PublicExecutionContext, PublicKey,
+    PublicationMode, Recipient, RecipientEncryption, Signature, RootCall, SenderPresentation, Simulation, TransactionEntry,
 };
 use lee_core::{
     account::{Account, AccountId, Actor, ActorState, Nonce},
     native_token::{Message as NativeMessage, NATIVE_TOKEN_PROGRAM_ID},
     program::{MessageBody, ProgramHeader, Publication},
+    signing_key::SigningKeyState,
     Commitment, Nullifier, DummyOutput, EncryptedNote, EncryptionScheme, EphemeralSecretKey, FeeTransfer, MessageWitness,
     PrivateAccountKind, MembershipProof, NullifierWitness, PrivateAction, PrivateWitness,
     RegularKey, SharedSecretKey, WitnessKind, DUMMY_COMMITMENT_HASH,
@@ -48,16 +51,10 @@ pub fn fee_derivation_id(create_key: &Key) -> [u8; 32] {
     Sha256::new().chain_update(b"lez-msig/v1/fee-account").chain_update(create_key).finalize().into()
 }
 
-/// The guest program as built from `methods/guest`.
+/// The guest program (`artifacts/msig.bin`, built from `methods/guest`): the current core and
+/// adapter, D19's rotation included. Since LEZ v0.4.1 it is the only v0.4 guest (D20).
 pub fn program() -> Program {
     Program::new(msig_methods04::MSIG_ELF.into()).expect("a valid program")
-}
-
-/// The next guest (`artifacts/msig-next.bin`): built from the current core and adapter, NOT
-/// deployed. It is a different image, so a different program, with D19's rotation. Tests of what
-/// the deployed program lacks run it (`Msig::with_guest`).
-pub fn next_program() -> Program {
-    Program::new(msig_methods04::MSIG_NEXT_ELF.into()).expect("a valid program")
 }
 
 /// The embedded program's image id, hex (its words little-endian, as risc0 prints a digest).
@@ -75,8 +72,12 @@ pub struct Msig {
     /// D18: prove private executions without disclosing which program ran, against this
     /// immutable header and a membership proof of its mirror commitment.
     undisclosed: Option<(ProgramHeader, MembershipProof)>,
-    /// The guest this client proves with: the deployed program unless `with_guest` says otherwise.
+    /// The guest this client proves with: the embedded program unless `with_guest` says otherwise.
     guest: Program,
+    /// LEZ v0.4.1 prices a private transaction by its size: with the next block's base-fee
+    /// ceilings (exec, stor) set, `prove` measures the transaction first and pays that fee,
+    /// whatever amount the caller passed (`with_fee_pricing`).
+    pricing: Option<(u64, u64)>,
 }
 
 #[derive(Clone)]
@@ -104,12 +105,16 @@ pub struct Proven {
     pub fee_post: Option<Account>,
     /// Every private action, for notes besides these two (a rotation's successor, D19).
     pub actions: Vec<PrivateAction>,
+    /// The fee the proof pays from the fee account (0 when it pays none).
+    pub fee: u128,
 }
 
 impl Proven {
-    /// What each signer signs: the message's hash.
-    pub fn hash(&self) -> [u8; 32] {
-        self.message.hash()
+    /// What each signer signs in zone `zone` (LEZ v0.4.1): the message's hash bound to the zone and
+    /// to every signer's next key (`next`, in account order), since a public account's key rotates
+    /// with every transaction it signs.
+    pub fn hash(&self, zone: &[u8; 32], next: &[SigningKeyState]) -> [u8; 32] {
+        self.message.message_with_keys(zone, next)
     }
 
     /// `m`'s new note in this transaction, if it wrote one: a rotation's successor (D19).
@@ -122,18 +127,35 @@ impl Proven {
         m.decrypt_fee(&self.actions)
     }
 
-    /// The transaction, signed here by `keys` (none for an execution: the multisig signs nothing).
-    pub fn signed(&self, keys: &[&PrivateKey]) -> PrivacyPreservingTransaction {
-        PrivacyPreservingTransaction::new(self.message.clone(), PpWitnessSet::for_message(&self.message, self.proof.clone(), keys))
+    /// The transaction, signed here by `signers` in zone `zone` (none for an execution: the
+    /// multisig signs nothing).
+    pub fn signed(&self, zone: &[u8; 32], signers: &[Signer]) -> PrivacyPreservingTransaction {
+        PrivacyPreservingTransaction::new(self.message.clone(), PpWitnessSet::sign(&self.message, self.proof.clone(), zone, signers))
     }
 
-    /// The transaction with signatures made elsewhere, each checked against the message first.
-    pub fn with_signatures(&self, sigs: Vec<(Signature, PublicKey)>) -> Result<PrivacyPreservingTransaction, String> {
-        let ws = PpWitnessSet::from_raw_parts(sigs, self.proof.clone());
-        if !ws.signatures_are_valid_for(&self.message) {
-            return Err("bad-signature: a witness does not sign this message".into());
+    /// The transaction, signed here with the public accounts' secrets (LEZ v0.4.1's
+    /// `PublicAccountSecret`), each at its nonce in the message; for a bench or a test, which hold
+    /// their own keys. A member's keystore signs `hash` instead (`with_signatures`).
+    pub fn signed_by(&self, zone: &[u8; 32], secrets: &[&PublicAccountSecret]) -> PrivacyPreservingTransaction {
+        self.signed(zone, &signers_for(&self.message.nonces, secrets))
+    }
+
+    /// The transaction with witness entries made elsewhere (a member's keystore), one per signer
+    /// in account order. Each entry's signature is checked here against the key it reveals and
+    /// the message it must sign (`hash` over the entries' next keys); that the revealed key is the
+    /// account's current one is the zone's check, against the key it stores.
+    pub fn with_signatures(&self, zone: &[u8; 32], entries: Vec<WitnessEntry>) -> Result<PrivacyPreservingTransaction, String> {
+        if entries.len() != self.message.nonces.len() {
+            return Err(format!("bad-signature: {} witnesses for {} signers", entries.len(), self.message.nonces.len()));
         }
-        Ok(PrivacyPreservingTransaction::new(self.message.clone(), ws))
+        let next: Vec<SigningKeyState> = entries.iter().map(|e| e.next).collect();
+        let signed = self.hash(zone, &next);
+        for e in &entries {
+            if !signs(&e.auth_data, &signed) {
+                return Err("bad-signature: a witness does not sign this message".into());
+            }
+        }
+        Ok(PrivacyPreservingTransaction::new(self.message.clone(), PpWitnessSet::from_raw_parts(entries, self.proof.clone())))
     }
 }
 
@@ -171,7 +193,7 @@ fn seal_for(seals: &[Recipient], body: &MessageBody) -> Result<RecipientEncrypti
 impl Msig {
     /// A multisig over a public PDA.
     pub fn public(program: AccountId, create_key: Key) -> Self {
-        Self { program, create_key, placement: Placement::Public, keys: None, undisclosed: None, guest: crate::program() }
+        Self { program, create_key, placement: Placement::Public, keys: None, undisclosed: None, guest: crate::program(), pricing: None }
     }
 
     /// A multisig over a group-owned private PDA. Every member derives the same keys from the
@@ -181,14 +203,22 @@ impl Msig {
         let pda = group.derive_keys_for_pda(image, &seed(&create_key));
         let fee = group.derive_regular_shared_account_keys(&fee_derivation_id(&create_key));
         let placement = Placement::Private { npk: pda.generate_nullifier_public_key(), vpk: pda.generate_viewing_public_key() };
-        Self { program, create_key, placement, keys: Some(GroupKeys { pda, fee }), undisclosed: None, guest: crate::program() }
+        Self { program, create_key, placement, keys: Some(GroupKeys { pda, fee }), undisclosed: None, guest: crate::program(), pricing: None }
     }
 
-    /// Prove with `guest` instead of the deployed program (the next one, `next_program`, for D19).
-    /// A private multisig's keys derive from the image id the caller passed to `private`, so pass
-    /// this guest's.
+    /// Prove with `guest` instead of the embedded program. A private multisig's keys derive from
+    /// the image id the caller passed to `private`, so pass this guest's.
     pub fn with_guest(mut self, guest: Program) -> Self {
         self.guest = guest;
+        self
+    }
+
+    /// Price every private transaction's fee at these base fees (LEZ v0.4.1: the next block's
+    /// ceilings, `getFeeState`): `prove` runs the transaction unproven, measures what the zone
+    /// charges (its effect cycles and its bytes, the proof at LEZ's fixed size) and pays
+    /// `private_reserve` of that. Without it, the fee is the amount the caller passed.
+    pub fn with_fee_pricing(mut self, exec_ceiling: u64, stor_ceiling: u64) -> Self {
+        self.pricing = Some((exec_ceiling, stor_ceiling));
         self
     }
 
@@ -275,7 +305,10 @@ impl Msig {
         nonces: BTreeMap<AccountId, Nonce>,
         fee: Option<FeeDeclaration>,
     ) -> public_transaction::Message {
-        let actors = self.public_actors(&op);
+        // v0.4.1: each declared actor names whether the signatures authorize it. None do here: the
+        // multisig's authority is its members' approvals, which the program checks, and the fee
+        // payer is authorized for its fee alone by signing.
+        let actors = self.public_actors(&op).into_iter().map(|a| (a, Authority::None));
         let admission = self.admission(&op);
         let message = Program::serialize_message(self.envelope(op)).expect("borsh");
         public_transaction::Message::new(self.root(), message, actors, nonces, fee, admission)
@@ -293,6 +326,7 @@ impl Msig {
                 Some((account, membership_proof)) => NullifierWitness::Update { account, membership_proof },
             },
             address_openings: Default::default(),
+            signer_programs: Default::default(),
         }
     }
 
@@ -306,6 +340,7 @@ impl Msig {
             kind: WitnessKind::Regular(RegularKey::FeeOnly(k.authorization_secret_key)),
             nullifier: NullifierWitness::Update { account: note, membership_proof: proof },
             address_openings: Default::default(),
+            signer_programs: Default::default(),
         }
     }
 
@@ -382,12 +417,21 @@ impl Msig {
     }
 
     /// A deposit to the vault from outside the group, from a publication the zone holds: its body
-    /// when the message is addressed to the vault and its recovery opens with the group's keys.
-    pub fn inbound(&self, publication: &Publication) -> Option<MessageBody> {
-        let Publication::Clear { body, recovery } = publication else { return None };
+    /// when the message is addressed to the vault and the vault's recovery binding opens with the
+    /// group's keys. LEZ v0.4.1 publishes a clear message bare and serves each address's binding
+    /// beside the page (`getPublications`' `recovery_bindings`), where v0.4.0-rc3 carried it in
+    /// the publication.
+    pub fn inbound(&self, publication: &Publication, bindings: &BTreeMap<AccountId, EncryptedNote>) -> Option<MessageBody> {
+        self.inbound_with(publication, bindings.get(&self.account()))
+    }
+
+    /// `inbound`, given the vault's recovery binding as the zone holds it (`V03State::recovery_binding`).
+    pub fn inbound_with(&self, publication: &Publication, recovery: Option<&EncryptedNote>) -> Option<MessageBody> {
+        let Publication::Clear(body) = publication else { return None };
         if body.to.account_id != self.account() {
             return None;
         }
+        let recovery = recovery?;
         let vsk = &self.keys.as_ref()?.pda.viewing_secret_key;
         Recipient::recover(body.to.account_id, recovery, &vsk.d, &vsk.z).map(|_| body.clone())
     }
@@ -466,6 +510,7 @@ impl Msig {
                 Some((account, membership_proof)) => NullifierWitness::Update { account, membership_proof },
             },
             address_openings: Default::default(),
+            signer_programs: Default::default(),
         };
         self.prove(root, &mut vec![sender], vec![from], vec![witness], Some(Fee::Credit { amount: fee_amount, inbox }),
                    public_states, BTreeMap::from([(from, Nonce(from_nonce))]), &[to], &Extras::default())
@@ -562,7 +607,9 @@ impl Msig {
         let to = self.fee_account().expect("a private multisig has a fee account");
         let message = borsh::to_vec(&NativeMessage::Transfer { to, amount }).expect("borsh");
         let root = TransactionEntry::Sync(RootCall { to: Actor::native_balance(from), message });
-        let authorized = |k: &PrivateKeyHolder, pre: Option<(Account, MembershipProof)>| PrivateWitness {
+        // v0.4.1: an authorized witness grants the root only the programs it names; the old fee
+        // account is debited by the native program, the new one only credited
+        let authorized = |k: &PrivateKeyHolder, pre: Option<(Account, MembershipProof)>, debited: bool| PrivateWitness {
             vpk: k.generate_viewing_public_key(),
             random_seed: random32(),
             kind: WitnessKind::Regular(RegularKey::Authorized(k.authorization_secret_key)),
@@ -571,8 +618,9 @@ impl Msig {
                 Some((account, membership_proof)) => NullifierWitness::Update { account, membership_proof },
             },
             address_openings: Default::default(),
+            signer_programs: if debited { [NATIVE_TOKEN_PROGRAM_ID].into() } else { Default::default() },
         };
-        let witnesses = vec![authorized(&old.keys().fee, Some(old_note)), authorized(&self.keys().fee, pre)];
+        let witnesses = vec![authorized(&old.keys().fee, Some(old_note), true), authorized(&self.keys().fee, pre, false)];
         self.prove(root, &mut vec![], vec![], witnesses, Some(Fee::Credit { amount: fee_amount, inbox }), public_states,
                    BTreeMap::new(), &[to], &Extras::default())
     }
@@ -600,12 +648,18 @@ impl Msig {
                 Fee::Credit { amount, inbox } => (amount, inbox),
             };
             actors.push(Actor::native_balance(inbox));
-            FeeTransfer { payer, recipient: inbox, amount, refund_to: None }
+            FeeTransfer { payer, recipient: inbox, amount, refund_to: None, tip: 0 }
         });
-        let input = ProvingInput {
+        // v0.4.1: a declared public actor is authorized only when it carries Signer authority and
+        // its account signs (a depositor's native balance); every other is not
+        let declared: Vec<(Actor, Authority)> = actors
+            .iter()
+            .map(|a| (*a, if authorized.contains(&a.account_id) { Authority::Signer } else { Authority::None }))
+            .collect();
+        let mut input = ProvingInput {
             claims: extras.claims.clone(),
             root,
-            public_context: PublicExecutionContext::new(actors.clone(), authorized),
+            public_context: PublicExecutionContext::new(declared, authorized),
             private_witnesses: witnesses,
             dummy_inputs: vec![],
             ciphertext_padding: Some(PAD),
@@ -618,19 +672,26 @@ impl Msig {
         if let Some((header, proof)) = &self.undisclosed {
             programs = programs.with_undisclosed(self.program, *header, proof.clone());
         }
+        if let (Some((exec, stor)), true) = (self.pricing, input.fee.is_some()) {
+            let amount = measure(&input, &simulation, &programs, &nonces, exec, stor, promote, &extras.seals)?;
+            if let Some(f) = input.fee.as_mut() {
+                f.amount = amount;
+            }
+        }
+        let paid = input.fee.as_ref().map_or(0, |f| f.amount);
         let (output, proof) = lee::execute_and_prove(
             input,
             &simulation,
             &programs,
             |_| SenderPresentation::Canonical,
             |_, body: &MessageBody| promote.contains(&body.to.account_id),
-            |body: &MessageBody| seal_for(&extras.seals, body),
+            |bodies: &[MessageBody]| choose(&extras.seals, bodies),
         )?;
         let actions = output.execution.private_actions.clone();
         let post = self.decrypt(&actions);
         let fee_post = self.decrypt_fee(&actions);
         let message = PpMessage::from_circuit_output(nonces, output);
-        Ok(Proven { message, proof, post, fee_post, actions })
+        Ok(Proven { message, proof, post, fee_post, actions, fee: paid })
     }
 
     /// The multisig's note among a transaction's private actions, as a member decrypts it.
@@ -664,13 +725,103 @@ impl Msig {
 /// (`PrivateAction`'s own comment), so the decrypted account is checked against every commitment
 /// the transaction makes.
 fn decrypt_with(k: &PrivateKeyHolder, id: AccountId, actions: &[PrivateAction]) -> Option<Account> {
+    // LEZ v0.4.1 keys a note by the commitment it opens (v0.4.0-rc3: by its action's nullifier),
+    // and that commitment may sit in another action, so each is tried
     let vsk = &k.viewing_secret_key;
     actions.iter().find_map(|action| {
         let ss = SharedSecretKey::decapsulate(&action.encrypted_post_state.epk, &vsk.d, &vsk.z)?;
-        let (_, account) = EncryptionScheme::decrypt(&action.encrypted_post_state.ciphertext, &ss, &action.nullifier)?;
-        let c = Commitment::new(&id, &account);
-        actions.iter().any(|x| x.commitment == c).then_some(account)
+        actions.iter().find_map(|x| {
+            let (_, account) = EncryptionScheme::decrypt(&action.encrypted_post_state.ciphertext, &ss, &x.commitment)?;
+            (Commitment::new(&id, &account) == x.commitment).then_some(account)
+        })
     })
+}
+
+/// How each durable async message is published (LEZ v0.4.1 chooses for all at once): sealed to
+/// the one recipient whose address it goes to; a message to anyone else is refused (`seal_for`).
+fn choose(seals: &[Recipient], bodies: &[MessageBody]) -> Result<Vec<PublicationMode>, lee::error::LeeError> {
+    bodies.iter().map(|b| seal_for(seals, b).map(PublicationMode::Sealed)).collect()
+}
+
+/// LEZ v0.4.1's fee for a private transaction at base fees (exec, stor): its effect cycles and
+/// its charged bytes, measured on an unproven run whose fee is zero (the amount is fixed-width, so
+/// the size does not depend on it), each signer's witness at its full size and the proof at LEZ's
+/// fixed size, as LEZ's wallet measures it.
+#[allow(clippy::too_many_arguments)]
+fn measure(
+    input: &ProvingInput,
+    simulation: &Simulation,
+    programs: &ProgramCatalog,
+    nonces: &BTreeMap<AccountId, Nonce>,
+    exec: u64,
+    stor: u64,
+    promote: &[AccountId],
+    seals: &[Recipient],
+) -> Result<u128, lee::error::LeeError> {
+    let mut free = input.clone();
+    if let Some(f) = free.fee.as_mut() {
+        f.amount = 0;
+    }
+    let cycles = lee::simulate_privacy_preserving_transaction(
+        &free,
+        simulation,
+        programs,
+        |_| SenderPresentation::Canonical,
+        |_, body: &MessageBody| promote.contains(&body.to.account_id),
+    )?;
+    let output = lee::execute_unproven(
+        free,
+        simulation,
+        programs,
+        |_| SenderPresentation::Canonical,
+        |_, body: &MessageBody| promote.contains(&body.to.account_id),
+        |bodies: &[MessageBody]| choose(seals, bodies),
+    )?;
+    let message = PpMessage::from_circuit_output(nonces.clone(), output);
+    let key = SigningKeyState { key_type: lee_core::signing_key::KeyType::Schnorr, key_commitment: [0; 32] };
+    let entries = nonces
+        .values()
+        .map(|n| WitnessEntry { auth_data: vec![0; if *n == Nonce(0) { 129 } else { 96 }], next: key })
+        .collect();
+    let tx = PrivacyPreservingTransaction::new(message, PpWitnessSet::from_raw_parts(entries, Proof::from_inner(Vec::new())));
+    let bytes = common::transaction::LeeTransaction::PrivacyPreserving(tx)
+        .charged_bytes()
+        .map_err(|e| lee::error::LeeError::InvalidInput(format!("measuring the transaction: {e}")))?;
+    Ok(private_reserve(cycles, bytes, exec, stor))
+}
+
+/// Whether a witness entry's authentication data signs `message`: a BIP-340 signature by the key
+/// it reveals (64-byte signature, then the 32-byte key), after, at nonce 0, the account's initial
+/// key state (33 bytes), which must be that key's (LEZ v0.4.1's Schnorr scheme).
+pub fn signs(auth_data: &[u8], message: &[u8; 32]) -> bool {
+    use lee::signature::KeyScheme as _;
+    let (initial, rest) = match auth_data.len() {
+        96 => (None, auth_data),
+        129 => (Some(&auth_data[..33]), &auth_data[33..]),
+        _ => return false,
+    };
+    let Ok(pk) = PublicKey::try_new(rest[64..].try_into().expect("32 bytes")) else { return false };
+    if let Some(initial) = initial {
+        if borsh::from_slice::<SigningKeyState>(initial).ok() != Some(Schnorr::key_state(&pk)) {
+            return false;
+        }
+    }
+    let sig = Signature { value: rest[..64].try_into().expect("64 bytes") };
+    Schnorr::verify(&pk, message, &sig).is_ok()
+}
+
+/// Each secret's signer at its account's nonce in `nonces`, a Schnorr key rotating to the next
+/// nonce's (LEZ v0.4.1). A secret whose account `nonces` does not name is a caller's error.
+pub fn signers_for(nonces: &BTreeMap<AccountId, Nonce>, secrets: &[&PublicAccountSecret]) -> Vec<Signer> {
+    use lee_core::signing_key::KeyType;
+    secrets
+        .iter()
+        .map(|s| {
+            let id = lee::signature::public_account_id(s);
+            let nonce = *nonces.get(&id).unwrap_or_else(|| panic!("signer {id} is not in the message's nonces"));
+            Signer::new(s, nonce, KeyType::Schnorr, KeyType::Schnorr)
+        })
+        .collect()
 }
 
 fn random32() -> [u8; 32] {
@@ -696,13 +847,18 @@ pub fn fee_inbox() -> AccountId {
 }
 
 /// The reserve a private transaction carries: LEZ's private fee
-/// (`(PRIVATE_VERIFY_GAS + public cycles)·exec + PRIVATE_GAS_STOR·stor`) at the next block's
-/// highest base fees, so it still covers the fee if the market steps once. Its surplus over the
-/// fee at the head stays under `MIN_PRIVATE_REFUND` at ordinary base fees and is kept as tip, so
-/// no refund publication comes back to claim.
-pub fn private_reserve(public_cycles: u64, next_exec_ceiling: u64, next_stor_ceiling: u64) -> u128 {
-    fee_core::assess::private_fee_required(public_cycles, next_exec_ceiling, next_stor_ceiling)
+/// (`(PRIVATE_VERIFY_GAS + effect cycles)·exec + charged bytes·stor`) at the next block's highest
+/// base fees, so it still covers the fee if the market steps once. LEZ v0.4.1 charges a private
+/// transaction by its size (v0.4.0-rc3: a flat `PRIVATE_GAS_STOR`), so the bytes are measured
+/// (`Msig::with_fee_pricing`).
+pub fn private_reserve(effect_cycles: u64, charged_bytes: u64, next_exec_ceiling: u64, next_stor_ceiling: u64) -> u128 {
+    fee_core::assess::private_fee_required(effect_cycles, charged_bytes, next_exec_ceiling, next_stor_ceiling)
 }
+
+/// The charged size a private lez-msig transaction stays under (LEZ's fixed proof size and the
+/// rest, measured at about 12 KB with two private payees and four deposit claims): what a fee
+/// account is judged against before any transaction is built (D17's `low` and `covers`).
+pub const PRIVATE_TX_BYTES_BOUND: u64 = fee_core::market::PROOF_BYTES + 16_384;
 
 /// The native balance's actor state as a public account holds it (a payee's, the fee inbox's).
 pub fn native_state(account: &Account) -> ActorState {

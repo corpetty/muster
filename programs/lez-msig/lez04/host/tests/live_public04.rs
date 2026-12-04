@@ -3,28 +3,33 @@
 //! refused, every transaction paying its own fee from a throwaway payer the zone's funder pays.
 //! Skipped unless MSIG_LIVE_RPC and MSIG_LIVE_PROGRAM (the deployed program's account, hex) are set:
 //!
-//!   MUSTER_LEZ_VERSION=v0.4.0-rc3 infra/lez/localnet.sh
-//!   MUSTER_LEZ_VERSION=v0.4.0-rc3 infra/lez/localnet.sh deploy lez04/target/riscv-guest/…/msig.bin
+//!   MUSTER_LEZ_VERSION=v0.4.1 infra/lez/localnet.sh
+//!   MUSTER_LEZ_VERSION=v0.4.1 infra/lez/localnet.sh deploy lez04/artifacts/msig.bin
 //!   MSIG_LIVE_RPC=http://127.0.0.1:3040 MSIG_LIVE_PROGRAM=<hex> cargo test -p msig_host04 --test live_public04 -- --nocapture
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use common::transaction::LeeTransaction;
-use lee::{fees::FeeDeclaration, PrivateKey, PublicKey, PublicTransaction};
+use lee::{
+    fees::FeeDeclaration,
+    signature::{initial_key, public_account_id, PublicAccountSecret},
+    PublicTransaction,
+};
 use lee_core::account::{AccountId, Nonce};
 use msig_core::sign::Signer;
 use msig_core::*;
 use msig_host04::{vault_balance, Msig};
 use sequencer_service_rpc::{RpcClient as _, SequencerClient, SequencerClientBuilder};
 
-/// Pay `to` from the zone's funder; a public account no one has used yet is admitted by its key.
-fn fund(rpc: &str, to: &AccountId, amount: u128, key: Option<&PublicKey>) {
+/// Pay `to` from the zone's funder; a public account no one has used yet is admitted by its
+/// initial key (LEZ v0.4.1: the 33-byte key state of its nonce-0 key, which names the account).
+fn fund(rpc: &str, to: &AccountId, amount: u128, key: Option<&PublicAccountSecret>) {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../infra/lez/funder.sh");
     let out = std::process::Command::new(script)
-        .env("MUSTER_LEZ_DIR", std::env::var("MUSTER_LEZ_DIR").unwrap_or_else(|_| format!("{}/.cache/muster/lez-v0.4.0-rc3", std::env::var("HOME").unwrap())))
+        .env("MUSTER_LEZ_DIR", std::env::var("MUSTER_LEZ_DIR").unwrap_or_else(|_| format!("{}/.cache/muster/lez-v0.4.1", std::env::var("HOME").unwrap())))
         .args(["--zone", rpc, "fund", &hex::encode(to.as_ref()), &amount.to_string()])
-        .args(key.map(|k| hex::encode(k.value())))
+        .args(key.map(|k| hex::encode(borsh::to_vec(&initial_key(k)).unwrap())))
         .output()
         .expect("run the zone's funder");
     assert!(out.status.success(), "the funder could not pay: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
@@ -41,14 +46,15 @@ async fn until(what: &str, mut cond: impl AsyncFnMut() -> bool) {
 }
 
 /// Send `op` from the payer, who declares and pays the fee and is the only signer.
-async fn send(c: &SequencerClient, m: &Msig, op: Instruction, payer: &PrivateKey) {
-    let pk = PublicKey::new_from_private_key(payer);
-    let id = AccountId::from(&pk);
+async fn send(c: &SequencerClient, m: &Msig, op: Instruction, payer: &PublicAccountSecret) {
+    let id = public_account_id(payer);
     let nonce = c.get_accounts_nonces(vec![id]).await.expect("getAccountsNonces")[0];
     let (gas, max) = fee_caps();
     let fee = FeeDeclaration { payer: id, gas_limit: gas, tip: 0, max_fee: max };
     let msg = m.public_message(op, BTreeMap::from([(id, nonce)]), Some(fee));
-    let tx = PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::for_message(&msg, &[payer]));
+    let zone = c.get_zone_id().await.expect("getZoneId").0;
+    let signers = msig_host04::signers_for(&msg.nonces, &[payer]);
+    let tx = PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::sign(&msg, &zone, &signers));
     c.send_transaction(LeeTransaction::Public(tx)).await.expect("sendTransaction");
 }
 
@@ -73,10 +79,9 @@ async fn public_multisig_on_a_live_v04_zone() {
     let c = SequencerClientBuilder::default().build(&rpc).unwrap();
     let program = AccountId::new(hex::decode(prog).unwrap().try_into().unwrap());
     let m = Msig::public(program, rand::random());
-    let payer = PrivateKey::try_new(rand::random()).unwrap();
-    let payer_pk = PublicKey::new_from_private_key(&payer);
-    let payer_id = AccountId::from(&payer_pk);
-    fund(&rpc, &payer_id, fund_amount(), Some(&payer_pk));
+    let payer = PublicAccountSecret::new(rand::random());
+    let payer_id = public_account_id(&payer);
+    fund(&rpc, &payer_id, fund_amount(), Some(&payer));
     until("the payer's funds", async || c.get_account_balance(payer_id).await.unwrap_or(0) > 0).await;
 
     // 1. create, on a fresh public PDA
@@ -101,9 +106,9 @@ async fn public_multisig_on_a_live_v04_zone() {
     // 2. fund the vault, pay 2 of 3; below threshold changes nothing
     fund(&rpc, &m.account(), 5_000, None);
     until("the funded vault", async || vault(&c, &m).await == 5_000).await;
-    let to_pk = PublicKey::new_from_private_key(&PrivateKey::try_new(rand::random()).unwrap());
-    let to = AccountId::from(&to_pk);
-    fund(&rpc, &to, 1, Some(&to_pk));
+    let to_secret = PublicAccountSecret::new(rand::random());
+    let to = public_account_id(&to_secret);
+    fund(&rpc, &to, 1, Some(&to_secret));
     until("the recipient exists", async || c.get_account_balance(to).await.unwrap_or(0) == 1).await;
     let p = Proposal { multisig: m.key(), zone, epoch: 0, nonce: 0, action: Action::Transfer { to: msig_v04_key(&to), amount: 1_200 },
                        expires_ms: 9_000_000_000_000, proposer: s[0].key() };

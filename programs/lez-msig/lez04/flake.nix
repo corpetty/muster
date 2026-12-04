@@ -1,5 +1,5 @@
 {
-  # lez_msig_v04_module 0.2.1: lez-msig's private posture on LEZ v0.4 as a Logos module, named apart
+  # lez_msig_v04_module 0.3.0: lez-msig's private posture on LEZ v0.4 as a Logos module, named apart
   # from the v0.3 lez_msig_module so a host can hold both (exo-cc7;
   # docs/design/lez-msig.md §6, RFP-005 U.1). The v0.3 module (0.1.0) is ../flake.nix; the two
   # LEZ lines cannot share a dependency graph, so each is its own build of the same contract. The
@@ -21,10 +21,10 @@
     # LEZ at the tag Cargo.lock pins: only its artifacts/ is read. lee's and programs' build
     # scripts embed the privacy circuit and the built-in programs from it (build_utils), found
     # by walking up from the crate, which a vendored crate cannot (see lezArtifactsHook).
-    lez-src = { url = "github:logos-blockchain/logos-execution-zone/v0.4.0-rc3"; flake = false; };
+    lez-src = { url = "github:logos-blockchain/logos-execution-zone/v0.4.1"; flake = false; };
 
-    # The pins LEZ v0.4.0-rc3's own flake builds its wallet with (the same as v0.3.0's); keep them
-    # in step with Cargo.lock.
+    # The pins LEZ v0.4.1's own flake builds its wallet with (the same as v0.3.0's and v0.4.0-rc3's);
+    # keep them in step with Cargo.lock.
     logos-blockchain-circuits.url = "github:logos-blockchain/logos-blockchain-circuits/2846ee7a4cfa24458bb8063412ab2e753b344d2f";
     rust-rapidsnark.url = "github:logos-blockchain/logos-blockchain-rust-rapidsnark/e91187f8ccb5bbfc7bb00dac88169112428da78f";
   };
@@ -38,17 +38,10 @@
       module = system:
         let
           pkgs = import nixpkgs { inherit system; };
-          # risc0-circuit-recursion 4.0.4 (as on v0.3) downloads this in build.rs unless RECURSION_SRC_PATH
-          # names it; the hash is both its file name and its sha256 (LEZ's flake does the same).
-          # Since 2026-11-23 risc0's bucket answers 403 (exo-ba5), so muster-v0.4.0 carries a copy;
-          # the hash pins the bytes whichever answers, and S3 stays first so the store path holds.
-          recursionZkr = pkgs.fetchurl {
-            urls = [
-              "https://risc0-artifacts.s3.us-west-2.amazonaws.com/zkr/744b999f0a35b3c86753311c7efb2a0054be21727095cf105af6ee7d3f4d8849.zip"
-              "https://github.com/corpetty/muster/releases/download/muster-v0.4.0/744b999f0a35b3c86753311c7efb2a0054be21727095cf105af6ee7d3f4d8849.zip"
-            ];
-            sha256 = "744b999f0a35b3c86753311c7efb2a0054be21727095cf105af6ee7d3f4d8849";
-          };
+          # LEZ v0.4.1 locks risc0 3.1.0, whose risc0-circuit-recursion 4.1.0 ships its zkr files as
+          # crates (risc0-circuit-recursion-zkrs): no build.rs download, so no RECURSION_SRC_PATH, and
+          # risc0's S3 bucket (403 since 2026-11-23, exo-ba5) is out of the build. LEZ's own flake
+          # dropped its recursionZkr fetch at v0.4.1 too.
           # Put LEZ's artifacts/ where build_utils' upward walk looks from a vendored crate. The
           # builder takes no preBuild; a setup hook registers one (logos-co/lez-payment-streams'
           # flake does the same).
@@ -82,7 +75,6 @@
           rustEnv = {
             LBC_ROOT_DIR = "${logos-blockchain-circuits.packages.${system}.default}";
             RAPIDSNARK_LIB_DIR = "${rust-rapidsnark.packages.${system}.rapidsnark}";
-            RECURSION_SRC_PATH = "${recursionZkr}";
             LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             # rocksdb + the risc0 prover + the LEZ graph: bound rustc's parallelism
             CARGO_BUILD_JOBS = "16";

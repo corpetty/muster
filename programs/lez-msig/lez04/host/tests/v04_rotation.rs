@@ -19,15 +19,17 @@
 use std::collections::{BTreeMap, HashMap};
 
 use key_protocol::key_management::group_key_holder::GroupKeyHolder;
-use lee::{PrivateKey, PublicKey, PublicTransaction, V03State};
+use lee::{PublicTransaction, V03State};
 use lee_core::{
     account::{Account, AccountId, Actor, ActorState, Nonce},
     native_token::Message as NativeMessage,
     Commitment, MembershipProof,
 };
+#[allow(unused_imports)]
+use lee::test_utils::{privacy_witness_for, signed_by, witness_for, TestSigner};
 use msig_core::sign::Signer;
 use msig_core::*;
-use msig_host04::{native_state, next_program, vault_balance, Extras, Msig, PrivateFee, Proven};
+use msig_host04::{native_state, program, vault_balance, Extras, Msig, PrivateFee, Proven};
 
 const ZONE: Key = [0x2e; 32];
 const P: [u8; 32] = [0xa4; 32];
@@ -53,9 +55,9 @@ impl Zone {
     fn states(&self, ids: &[AccountId]) -> HashMap<Actor, ActorState> {
         ids.iter().map(|id| (Actor::native_balance(*id), native_state(&self.state.get_account_by_id(*id)))).collect()
     }
-    fn land(&mut self, p: &Proven, keys: &[&PrivateKey]) {
+    fn land(&mut self, p: &Proven, keys: &[&TestSigner]) {
         self.block += 1;
-        self.state.transition_from_privacy_preserving_transaction(&p.signed(keys), self.block, self.block * 1000).expect("the zone accepts it");
+        self.state.transition_from_privacy_preserving_transaction(&signed(&p, keys), self.block, self.block * 1000).expect("the zone accepts it");
     }
     fn balance(&self, id: AccountId) -> u128 {
         vault_balance(&self.state.get_account_by_id(id))
@@ -73,20 +75,20 @@ fn refused(r: Result<Proven, lee::error::LeeError>) -> String {
 #[test]
 fn removing_a_member_rotates_the_vault_and_its_fee_account_to_a_successor() {
     std::env::set_var("RISC0_DEV_MODE", "1");
-    let guest = next_program();
+    let guest = program();
     let image = guest.id();
     let (inbox, payee) = (AccountId::new(INBOX), AccountId::new(PAYEE));
     let s: Vec<Signer> = (0..3).map(|_| Signer::random()).collect(); // alice, bob, carol
     let carol = 2;
     let g1 = GroupKeyHolder::new();
     let m1 = Msig::private(AccountId::new(P), &image, rand::random(), &g1).with_guest(guest.clone());
-    let member = PrivateKey::try_new([7; 32]).unwrap();
-    let dep = AccountId::from(&PublicKey::new_from_private_key(&member));
-    let outsider = PrivateKey::try_new([9; 32]).unwrap();
-    let out = AccountId::from(&PublicKey::new_from_private_key(&outsider));
+    let member = TestSigner::new(7);
+    let dep = member.account_id();
+    let outsider = TestSigner::new(9);
+    let out = outsider.account_id();
     let mut z = Zone {
         state: V03State::new()
-            .with_named_programs([(m1.program, guest.clone())])
+            .with_programs_at([(m1.program, guest.clone(), false)])
             .with_public_account_balances([(inbox, 1), (payee, 1), (dep, 100_000), (out, 100_000)]),
         block: 0,
     };
@@ -202,30 +204,30 @@ fn removing_a_member_rotates_the_vault_and_its_fee_account_to_a_successor() {
     // ── an outsider pays the successor's address publicly: the rotation registered its binding ──
     z.block += 1;
     let root = Actor::native_balance(out);
-    let msg = lee::public_transaction::Message::try_new(root, vec![root], BTreeMap::from([(out, Nonce(0))]),
+    let msg = lee::public_transaction::Message::try_new(root, signed_by(vec![root], [out]), BTreeMap::from([(out, Nonce(0))]),
                                                        NativeMessage::Transfer { to: m2.account(), amount: 300 }).unwrap();
-    let tx = PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::for_message(&msg, &[&outsider]));
+    let tx = PublicTransaction::new(msg.clone(), witness_for(&msg, &[&outsider]));
     z.state.transition_from_public_transaction(&tx, z.block, z.block * 1000).expect("the outsider's payment lands");
-    let found = z.state.publications_from(0).filter(|(_, p)| m2.inbound(p).is_some()).count();
+    let found = z.state.publications_from(0).filter(|(_, p)| m2.inbound_with(p, z.state.recovery_binding(m2.account())).is_some()).count();
     assert_eq!(found, 1, "the group finds the deposit to the successor with its new keys");
-    assert_eq!(z.state.publications_from(0).filter(|(_, p)| carols_guess.inbound(p).is_some()).count(), 0);
+    assert_eq!(z.state.publications_from(0).filter(|(_, p)| carols_guess.inbound_with(p, z.state.recovery_binding(carols_guess.account())).is_some()).count(), 0);
 }
 
 #[test]
 fn an_outsiders_public_deposit_to_the_retired_vault_is_collected_and_swept_forward() {
     std::env::set_var("RISC0_DEV_MODE", "1");
-    let guest = next_program();
+    let guest = program();
     let image = guest.id();
     let inbox = AccountId::new(INBOX);
     let s: Vec<Signer> = (0..3).map(|_| Signer::random()).collect();
     let m1 = Msig::private(AccountId::new(P), &image, rand::random(), &GroupKeyHolder::new()).with_guest(guest.clone());
-    let member = PrivateKey::try_new([7; 32]).unwrap();
-    let dep = AccountId::from(&PublicKey::new_from_private_key(&member));
-    let outsider = PrivateKey::try_new([9; 32]).unwrap();
-    let out = AccountId::from(&PublicKey::new_from_private_key(&outsider));
+    let member = TestSigner::new(7);
+    let dep = member.account_id();
+    let outsider = TestSigner::new(9);
+    let out = outsider.account_id();
     let mut z = Zone {
         state: V03State::new()
-            .with_named_programs([(m1.program, guest.clone())])
+            .with_programs_at([(m1.program, guest.clone(), false)])
             .with_public_account_balances([(inbox, 1), (dep, 100_000), (out, 100_000)]),
         block: 0,
     };
@@ -261,11 +263,11 @@ fn an_outsiders_public_deposit_to_the_retired_vault_is_collected_and_swept_forwa
     let start = z.state.publications_from(0).count() as u64;
     z.block += 1;
     let root = Actor::native_balance(out);
-    let msg = lee::public_transaction::Message::try_new(root, vec![root], BTreeMap::from([(out, Nonce(0))]),
+    let msg = lee::public_transaction::Message::try_new(root, signed_by(vec![root], [out]), BTreeMap::from([(out, Nonce(0))]),
                                                        NativeMessage::Transfer { to: m1.account(), amount: 900 }).unwrap();
-    let tx = PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::for_message(&msg, &[&outsider]));
+    let tx = PublicTransaction::new(msg.clone(), witness_for(&msg, &[&outsider]));
     z.state.transition_from_public_transaction(&tx, z.block, z.block * 1000).expect("the payment to the retired address lands");
-    let found: Vec<_> = z.state.publications_from(start).filter_map(|(pos, p)| m1.inbound(&p).map(|b| (pos, b))).collect();
+    let found: Vec<_> = z.state.publications_from(start).filter_map(|(pos, p)| m1.inbound_with(&p, z.state.recovery_binding(m1.account())).map(|b| (pos, b))).collect();
     assert_eq!(found.len(), 1, "the old group finds it with the old keys");
     let (pos, body) = found[0].clone();
     let claim = m1.claim(body, z.state.get_proof_for_position(pos).expect("its leaf"));
@@ -280,4 +282,11 @@ fn an_outsiders_public_deposit_to_the_retired_vault_is_collected_and_swept_forwa
     assert!(matches!(m1.stored_of(&a1), Some(Stored::Retired(_))), "still retired");
     let spent = m1.deposit_nullifier(&z.state.publications_from(pos).next().unwrap().1, pos).unwrap();
     assert!(z.state.is_spent(&spent), "the deposit is collected once");
+}
+
+/// A proven private transaction signed by its public signers (LEZ v0.4.1: each signs the message
+/// bound to the zone, here LEE's default, and to every signer's next key).
+#[allow(dead_code)]
+fn signed(p: &Proven, keys: &[&TestSigner]) -> lee::PrivacyPreservingTransaction {
+    lee::PrivacyPreservingTransaction::new(p.message.clone(), privacy_witness_for(&p.message, p.proof.clone(), keys))
 }

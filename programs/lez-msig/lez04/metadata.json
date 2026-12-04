@@ -1,7 +1,7 @@
 {
   "name": "lez_msig_v04_module",
   "display_name": "LEZ Multisig Prover (v0.4)",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Proves and sends lez-msig's private transactions on a LEZ v0.4 zone, for Muster.",
   "author": "Muster",
   "type": "core",

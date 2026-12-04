@@ -27,10 +27,10 @@ fn health_derive_and_a_fee_top_up_as_a_job() {
     let d = j(m.derive(json!({"program": program, "gms": gms, "createKey": ck}).to_string()));
     assert_eq!(d["account"].as_str().unwrap().len(), 64, "{d}");
     assert_eq!(d["feeAccount"].as_str().unwrap().len(), 64, "the group's fee account: {d}");
-    // D19 (exo-3dc): two guests; with no rpc a derive takes the deployed one, which cannot rotate
+    // D20 since LEZ v0.4.1: one guest, which rotates (D19); with no rpc a derive takes it
     assert_eq!(h["rotation"], true);
-    assert_eq!(h["nextImageId"].as_str().unwrap(), msig_host04::exec::image_hex(&msig_host04::next_program().id()));
-    assert_eq!((d["image"].as_str().unwrap(), d["rotates"].as_bool()), (msig_host04::image_id_hex().as_str(), Some(false)), "{d}");
+    assert!(h.get("nextImageId").is_none(), "one guest: {h}");
+    assert_eq!((d["image"].as_str().unwrap(), d["rotates"].as_bool()), (msig_host04::image_id_hex().as_str(), Some(true)), "{d}");
     assert_eq!(j(m.rotate(json!({"program": program}).to_string()))["error"], "bad-request");
     assert_eq!(j(m.sweep(json!({}).to_string()))["error"], "bad-request");
     assert_eq!(j(m.fee_sweep(json!({}).to_string()))["error"], "bad-request");
@@ -45,13 +45,16 @@ fn health_derive_and_a_fee_top_up_as_a_job() {
         eprintln!("live part skipped: set MSIG_LIVE_RPC and MSIG_LIVE_PROGRAM");
         return;
     };
-    let payer = lee::PrivateKey::try_new(rand::random()).unwrap();
-    let pk = lee::PublicKey::new_from_private_key(&payer);
-    let payer_id = lee_core::account::AccountId::from(&pk);
+    // LEZ v0.4.1: a public account's keys rotate with its nonce from its secret; a fresh one is
+    // paid by its initial key, and a signature binds the key it rotates to (payerNext)
+    let payer = lee::signature::PublicAccountSecret::new(rand::random());
+    let payer_id = lee::signature::public_account_id(&payer);
+    let initial = hex::encode(borsh::to_vec(&lee::signature::initial_key(&payer)).unwrap());
+    let next = lee::signature::key_state(&payer, lee_core::signing_key::KeyType::Schnorr, lee_core::account::Nonce(1));
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../infra/lez/funder.sh");
     let out = std::process::Command::new(script)
-        .env("MUSTER_LEZ_VERSION", "v0.4.0-rc3")
-        .args(["--zone", &rpc, "fund", &hex::encode(payer_id.as_ref()), "20000000", &hex::encode(pk.value())])
+        .env("MUSTER_LEZ_VERSION", "v0.4.1")
+        .args(["--zone", &rpc, "fund", &hex::encode(payer_id.as_ref()), "20000000", &initial])
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
@@ -64,7 +67,8 @@ fn health_derive_and_a_fee_top_up_as_a_job() {
         std::thread::sleep(std::time::Duration::from_secs(2));
     }
     let req = json!({"rpc": rpc, "program": program, "gms": gms, "createKey": ck, "feeNote": null,
-                     "payerKey": hex::encode(pk.value()), "payerNonce": "0", "amount": "10000000"});
+                     "payer": hex::encode(payer_id.as_ref()), "payerNext": hex::encode(borsh::to_vec(&next).unwrap()),
+                     "payerNonce": "0", "amount": "10000000"});
     let started = std::time::Instant::now();
     let r = j(m.topup(req.to_string()));
     let id = r["job"].as_str().expect("a job id at once").to_string();
