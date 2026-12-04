@@ -60,6 +60,11 @@
       "version": "~0.2.0"
     }
   ],
+  "dependency_overrides": {
+    "chat_module": { "file": "rust-lib/chat_module.lidl", "input": "logos-chat-module" },
+    "lez_msig_module": { "file": "src/api/deps/lez_msig_module.lidl" },
+    "lez_msig_v04_module": { "file": "src/api/deps/lez_msig_v04_module.lidl" }
+  },
   "include": [],
   "capabilities": [],
   "codegen": {
@@ -75,8 +80,8 @@
         {
           "owner": "corpetty",
           "repo": "logos-nim-sdk",
-          "rev": "e57bbefe53b18849e6040e5e78ed45e330327037",
-          "hash": "sha256-LPZ1KZbejB1YwFMYqBMiKntqzfvUXN87RAlYezpNlA4=",
+          "rev": "36663329ffc5eeaa10e9a7ef06cccf05ffd63eef",
+          "hash": "sha256-OnSBfiFDEMU/Smg3GFRFCwhxsveQNGsr8rAvwCEagCE=",
           "subdir": "src",
           "_note": "logos_sdk (the Nim SDK) — github.com/corpetty/logos-nim-sdk. Provides logos_sdk/{ffi,bytes,api} on the import path at build time. Bump rev+hash when the SDK runtime (src/logos_sdk/*) changes; tools/regen.sh reads this same rev to build the matching generator."
         },

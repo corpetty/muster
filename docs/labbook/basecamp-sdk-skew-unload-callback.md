@@ -94,3 +94,18 @@ at a LOCAL `git+file://…?ref=codegen-on-basecamp`. Push `codegen-on-basecamp` 
 ## Independent of this: delivery bundling works (exo-050)
 
 `delivery_module@v0.2.0` bundles into the bake cleanly (`modules/delivery_module/{delivery_module_plugin.so,liblogosdelivery.so}`) and the ui-host connects to its registry (`RemoteTransportConnection: Successfully connected to registry logos_delivery_module`). That part of the exo-891 plan is done; only the SDK re-alignment stands between here and a green in-room verify-box render (exo-4be).
+
+## The same skew, the other way: Basecamp 0.4.0 (exo-7a3.14, 2026-12-04)
+
+Moving `muster_module` onto Basecamp 0.4.0's builder, two traps came one after the other.
+
+1. **The builder floats newer than the host.** `c1572d8f` (the builder ui/flake.nix uses) locks logos-module `9812dc8`, cpp-sdk `3bf5365c` and plugin-qt `2d36a08`, all newer than Basecamp 0.4.0's own `a6ac9bd1`, `05e14426` and `98519c78`. Pin the builder's SDK inputs to the host's flake.lock at its release tag, as for 0.3.x.
+2. **The host's set calls exports the Nim SDK did not write.** Even on exactly Basecamp 0.4.0's set, the plugin failed to load:
+   - the error was `undefined symbol: logos_module_set_call_caller`;
+   - `nm -D --undefined-only` listed `about_to_unload`, `accept_inbound_token`, `grant_host_services`, `set_call_caller` and `set_unload_done_callback`.
+
+   cpp-sdk `05e14426`'s cdylib glue calls each of these directly, and logos-protocol 0.9.0's `cpp/logos_module_impl.h` declares them as exports every backend owes. logos-nim-sdk's `lidl-gen` emitted only the 0.2.0 set.
+   - **The fix:** corpetty/logos-nim-sdk#9 emits all twelve exports, binds `lp_token_save_inbound` and `lp_grant_host_services` weak, and forwards the protocol version instead of minting `"0.1.0"`.
+   - **What changes in the built plugin:** it defines them internally (the glue links them statically), so they leave `nm -D --undefined-only` and do not appear in the dynamic table.
+
+The protocol header's own warning applies to every backend: agreeing on the protocol version says nothing about which symbols a backend's emitter writes. The check that catches it before a user's dlopen is the SDK's test that `genProvider` defines every name in `ModuleImplExports`. Keep that list in step with `logos_module_impl.h` when the host's protocol moves.
