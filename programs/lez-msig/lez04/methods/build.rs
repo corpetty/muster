@@ -1,12 +1,12 @@
-//! The guest is the DEPLOYED program: its image id is the program id on chain, and every private
+//! The guest is the program to deploy: its image id is the program id on chain, and every private
 //! PDA derives from it. So the committed `artifacts/msig.bin` is the source of truth, as LEZ
 //! commits its own `artifacts/`. Its image id is computed here, and nix never needs the risc0 guest
 //! toolchain. Set MSIG_BUILD_GUEST=1 to rebuild the guest with risc0-build (rzup's toolchain); then
-//! deploy that build and commit its .bin (`methods/guest`, programs/lez-msig/lez04/CLAUDE.md).
+//! commit its .bin and deploy that build (`methods/guest`, programs/lez-msig/lez04/CLAUDE.md).
 //!
-//! `artifacts/msig-next.bin` is the NEXT guest, built from the current core and adapter and not
-//! deployed (D19's rotation, exo-3dc): embedded as `MSIG_NEXT_ELF` / `MSIG_NEXT_ID`, for the tests of
-//! what the deployed program lacks. With MSIG_BUILD_GUEST=1 both names are the fresh build.
+//! Since LEZ v0.4.1 there is ONE v0.4 guest, the current core and adapter with D19's rotation
+//! (docs/design/lez-msig.md D20): the 0.4.0-rc3 line's two (the deployed program and the next one)
+//! were both rebuilt anyway, and nothing older is deployed on a v0.4.1 zone.
 use std::{env, fs, path::PathBuf};
 
 fn embed(name: &str, file: &str) -> String {
@@ -23,12 +23,10 @@ fn embed(name: &str, file: &str) -> String {
 
 fn main() {
     println!("cargo:rerun-if-env-changed=MSIG_BUILD_GUEST");
-    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     if env::var_os("MSIG_BUILD_GUEST").is_some() {
         risc0_build::embed_methods();
-        fs::write(out.join("next.rs"), "pub const MSIG_NEXT_ELF: &[u8] = MSIG_ELF;\npub const MSIG_NEXT_PATH: &str = MSIG_PATH;\npub const MSIG_NEXT_ID: [u32; 8] = MSIG_ID;\n").unwrap();
         return;
     }
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     fs::write(out.join("methods.rs"), embed("MSIG", "msig.bin")).unwrap();
-    fs::write(out.join("next.rs"), embed("MSIG_NEXT", "msig-next.bin")).unwrap();
 }
