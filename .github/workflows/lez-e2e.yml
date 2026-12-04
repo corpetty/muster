@@ -52,7 +52,8 @@ concurrency:
 # and its own would count against the cap too), main keeps one entry per prefix
 # (scripts/ci/cache.sh drop-superseded), and each holds only what a later run reuses: a target
 # pruned to its dependencies' artifacts, a zone's checkout with only the two binaries
-# localnet.sh runs, and the crates' downloads rather than their unpacked sources.
+# localnet.sh runs, and the crates' downloads rather than their unpacked sources. Git dependencies
+# are fetched afresh: their databases were 0.85 GB a cache, and a fetch takes about a minute.
 jobs:
   # RFP-005 U.4 (exo-7610): the committed IDL is what SPEL generates from msig_core, and it
   # decodes Muster's State vector. SPEL is pinned in lez04/tools/idl.sh; its build is cached.
@@ -136,7 +137,6 @@ jobs:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-            ~/.cargo/git/db
             programs/lez-msig/target
           key: ${{ env.HOST_KEY }}
           restore-keys: lez-msig-host-deps-
@@ -217,7 +217,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           scripts/ci/cache.sh prune-target programs/lez-msig/target
-          scripts/ci/cache.sh size ~/.cargo/registry/index ~/.cargo/registry/cache ~/.cargo/git/db \
+          scripts/ci/cache.sh size ~/.cargo/registry/index ~/.cargo/registry/cache \
             programs/lez-msig/target
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SAVE_CACHE == 'true' && steps.host-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -225,7 +225,6 @@ jobs:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-            ~/.cargo/git/db
             programs/lez-msig/target
           key: ${{ env.HOST_KEY }}
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SAVE_CACHE == 'true' && steps.host-cache.outputs.cache-hit != 'true' }}
@@ -272,7 +271,6 @@ jobs:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-            ~/.cargo/git/db
             programs/lez-msig/lez04/target
           key: ${{ env.HOST_KEY }}
           restore-keys: lez-msig-host041-deps-
@@ -362,7 +360,7 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           scripts/ci/cache.sh prune-target programs/lez-msig/lez04/target
-          scripts/ci/cache.sh size ~/.cargo/registry/index ~/.cargo/registry/cache ~/.cargo/git/db \
+          scripts/ci/cache.sh size ~/.cargo/registry/index ~/.cargo/registry/cache \
             programs/lez-msig/lez04/target
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SAVE_CACHE == 'true' && steps.host-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -370,7 +368,6 @@ jobs:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-            ~/.cargo/git/db
             programs/lez-msig/lez04/target
           key: ${{ env.HOST_KEY }}
       - if: ${{ !cancelled() && steps.build.outcome == 'success' && env.SAVE_CACHE == 'true' && steps.host-cache.outputs.cache-hit != 'true' }}
