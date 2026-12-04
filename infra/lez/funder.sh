@@ -7,6 +7,8 @@
 #   infra/lez/funder.sh [--zone Z] account             the account to fund (base58 and hex),
 #                                                      made on first use
 #   infra/lez/funder.sh [--zone Z] balance             what it holds, in base units
+#   infra/lez/funder.sh [--zone Z] deposit-metadata    v0.4.1: the metadata an L1 Channel Deposit to
+#                                                      the funder carries (base58), see below
 #   infra/lez/funder.sh [--zone Z] fund <id> <amount>  send native LEZ (id: hex or base58)
 #   infra/lez/funder.sh [--zone Z] new-account         a fresh public account in the funder's
 #                                                      wallet: prints "<id hex> <public key hex>"
@@ -18,7 +20,9 @@
 # Zones (--zone, or MUSTER_LEZ_ZONE; default local):
 #   local    infra/lez/localnet.sh's zone at http://127.0.0.1:3040, whose funder genesis
 #            funds (its wallet home is the local checkout's .muster-funder);
-#   testnet  https://testnet.lez.logos.co, its wallet home ~/.cache/muster/lez-funder-testnet;
+#   testnet  https://testnet.lez.logos.co, its wallet home ~/.cache/muster/lez-funder-testnet on
+#            the v0.3 line and ~/.cache/muster/lez-funder-testnet-v041 on v0.4.1 (the testnet runs
+#            v0.4.1 since 2026-12, L1 deposit channel 0404…04; run with MUSTER_LEZ_VERSION=v0.4.1);
 #   <url>    any other v0.3 sequencer, its wallet home ~/.cache/muster/lez-funder-<host>.
 # MUSTER_LEZ_FUNDER_HOME overrides the wallet home. The CLI is the one localnet.sh builds
 # (`infra/lez/localnet.sh build`). The wallet's password is MUSTER_LEZ_FUNDER_PASSWORD
@@ -28,7 +32,12 @@
 # 2026-10-02), so an ask can name an amount: a public transfer pays 2 968; deploying the
 # multisig port 3 459 264; a multisig create ~218 000, a vote ~456 000, a refused transaction
 # its whole gas limit (~16 000 000); private transactions (shield, private transfer) pay
-# nothing. 1 LEZ = 10^9 base units. The e2e tests send what MUSTER_LEZ_E2E_FUND says to
+# nothing. 1 LEZ = 10^9 base units.
+#
+# Funding from L1 is a Channel Deposit to the zone's channel (`getChannelId`), never an L1
+# Transfer. On v0.4.1 its metadata is borsh DepositMetadata: 01 (an identified recipient), 00
+# (evidence by key), then the account's 33-byte initial key — not the bare account id, which
+# the sequencer skips, stranding the deposit (lez/programs/bridge/core/src/deposit.rs). The e2e tests send what MUSTER_LEZ_E2E_FUND says to
 # each account they make (default 1 LEZ on the local zone; a key they drop keeps it).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -43,7 +52,9 @@ WALLET="$DIR/target/release/wallet"
 PASSWORD="${MUSTER_LEZ_FUNDER_PASSWORD:-muster-funder}"
 case "$ZONE" in
   local)   URL="http://127.0.0.1:3040"; HOMEDIR="${MUSTER_LEZ_FUNDER_HOME:-$DIR/.muster-funder}" ;;
-  testnet) URL="https://testnet.lez.logos.co"; HOMEDIR="${MUSTER_LEZ_FUNDER_HOME:-$HOME/.cache/muster/lez-funder-testnet}" ;;
+  testnet) URL="https://testnet.lez.logos.co"; v="${MUSTER_LEZ_VERSION:-v0.3.0}"
+           case "$v" in v0.3*) sfx="" ;; *) sfx="-v${v//[^0-9]/}" ;; esac
+           HOMEDIR="${MUSTER_LEZ_FUNDER_HOME:-$HOME/.cache/muster/lez-funder-testnet$sfx}" ;;
   http://*|https://*)
            URL="$ZONE"; host="${ZONE#*://}"; host="${host%%/*}"; host="${host//[^A-Za-z0-9.-]/_}"
            HOMEDIR="${MUSTER_LEZ_FUNDER_HOME:-$HOME/.cache/muster/lez-funder-$host}" ;;
@@ -111,6 +122,17 @@ case "${1:-account}" in
     id=$(funder_id)
     echo "funder on $URL: Public/$id (hex $(hex "$id")), holding $(balance)" ;;
   balance) balance ;;
+  deposit-metadata)
+    key=$(w account get --keys --account-id "Public/$(funder_id)" 2>&1 | grep -oE 'initial key [0-9a-f]{66}' | cut -d' ' -f3) || true
+    [ -n "$key" ] || { echo "no initial key for the funder: deposit metadata by key is LEZ v0.4.1's (MUSTER_LEZ_VERSION=v0.4.1)" >&2; exit 1; }
+    python3 - "$key" <<'EOF3'
+import sys
+b = bytes.fromhex("0100" + sys.argv[1]); assert len(b) == 35
+a = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"; n = int.from_bytes(b, "big"); out = ""
+while n: n, r = divmod(n, 58); out = a[r] + out
+print("1" * (len(b) - len(b.lstrip(b"\0"))) + out)
+EOF3
+    ;;
   fund)
     [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "usage: $0 [--zone Z] fund <public account id, hex or base58> <amount> [<its initial key (v0.4.1) or public key (v0.4.0-rc3), hex>]" >&2; exit 2; }
     answers || { echo "$URL does not answer" >&2; exit 1; }
@@ -168,5 +190,5 @@ for c in sys.argv[1]: n = n * 58 + a.index(c)
 print(n.to_bytes(32, "big").hex(), sys.argv[2])
 EOF2
     ;;
-  *) echo "usage: $0 [--zone local|testnet|<url>] account | balance | fund <id> <amount> | new-account | deploy <program.bin>" >&2; exit 2 ;;
+  *) echo "usage: $0 [--zone local|testnet|<url>] account | balance | deposit-metadata | fund <id> <amount> | new-account | deploy <program.bin>" >&2; exit 2 ;;
 esac
