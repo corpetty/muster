@@ -214,6 +214,8 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
 28. **Open: a member's own LEZ account as an approval key.** `coordination/member_accounts.nim`
     (exo-1f9) derives a disclosed account's address from its x-only key, the v0.3/rc3 rule. On
     v0.4.1 the address comes from the account's nonce-0 key state, and the account's key changes with
-    every transaction, so a stable x-only approval key no longer names a v0.4.1 account. Not touched
-    by this port; `lez_msig_live_e2e` (the public posture from a room, step 7 uses this) has not run
-    on v0.4.1.
+    every transaction, so a stable x-only approval key no longer names a v0.4.1 account. The flow
+    still works, since the program checks the approval key, never the address: `lez_msig_live_e2e`
+    (the public posture from a room) passed 8/8 on the local v0.4.1 zone, its step 7 included. But
+    the address the room shows for such an account is the rc3 form, which names no account on
+    v0.4.1. Not changed by this port.

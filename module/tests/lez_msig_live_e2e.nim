@@ -38,6 +38,7 @@ import ../src/drivers/kinds
 import ../src/drivers/lez_msig
 import ../src/lez/msig
 import ../src/lez/tx as leztx
+import ../src/lez/keys04            # v0.4.1's public accounts
 import ../src/bitcoin/tx                 # toHex / hexToBytes
 import ../src/crypto/keystore
 import ../src/wallet/types
@@ -69,8 +70,11 @@ let kss = @[Keystore(aliceKs), Keystore(bobKs), Keystore(room3CarolKs)]
 let sessions = @[r.alice, r.bob, r.carol]
 proc chainFor(i: int): MsigLive = newMsigLive(rpc, kss[i], Chain, program, PayerLabel)
 for i in 0 ..< 3:
-  let payer = chainFor(i).payer()
-  fundFrom(url, payer, e2eFund(), kss[i].lezMemberKey(PayerLabel))
+  let c = chainFor(i)
+  let payer = c.payer()
+  # a fresh v0.4.1 account is admitted by its initial key state, an rc3 one by its x-only key
+  fundFrom(url, payer, e2eFund(),
+           (if c.zoneLine() == "v0.4": kss[i].lezMemberKeyState04(PayerLabel, 0.u128) else: kss[i].lezMemberKey(PayerLabel)))
 echo "every member's own LEZ account is funded"
 
 proc pollAll() =
@@ -127,8 +131,11 @@ fundFrom(url, a, "5000")
 waitFor("the funded vault", proc(): bool = alice.readMsig(a).balance >= 5000.u128)
 # a recipient that exists: on LEZ v0.4 a credit to an account no one has used yet waits as a
 # pending message until its owner claims it, so the balance below would not move
-let recipient = publicAccountId(kss[0].lezMemberKey("lez-msig-e2e/recipient"))
-fundFrom(url, recipient, "1", kss[0].lezMemberKey("lez-msig-e2e/recipient"))
+let v041 = chainFor(0).zoneLine() == "v0.4"
+let recipientKey = (if v041: kss[0].lezMemberKeyState04("lez-msig-e2e/recipient", 0.u128)
+                    else: kss[0].lezMemberKey("lez-msig-e2e/recipient"))   # v0.4.1: its initial key state
+let recipient = (if v041: accountIdOfKeyState04(recipientKey) else: publicAccountId(recipientKey))
+fundFrom(url, recipient, "1", recipientKey)
 waitFor("the recipient exists", proc(): bool = rpc.getAccount(recipient).balance >= 1.u128)
 let before = rpc.getAccount(recipient).balance
 let drv = LezMsigDriver(roomDriverFor(policy))
