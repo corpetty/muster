@@ -4,6 +4,12 @@
 > account registration (`register_public_account`) are gone; lez_core 0.5.0 has neither,
 > and muster dropped both. Native LEZ reaches an account at genesis, over the bridge, or by
 > transfer. Read the faucet mentions below as v0.2.x history.
+>
+> **LEZ v0.4.1 (exo-7a3.11, 2026-12-03).** The wallet moved to lez_core 0.8.0, which Basecamp 0.4.0's catalogue serves.
+> - **Calls.** `open` and `create_new` take a storage password ("") and `force_rpc` (true: the zone is reached over RPC). Every send takes fee params ("", the wallet's defaults) and `dry_run`. The config names one `sequencer`.
+> - **Fees.** Every rail pays a fee: a public transfer declares a `max_fee`, and a privacy-preserving one pays from inside its proof, out of a reserve; the surplus is refunded. `estimateFee` prices a transfer with the wallet's own dry run, so the v0.3 cap and the "fee-exempt" note are gone.
+> - **Old wallets.** A wallet lez_core 0.5 made is set aside in `lez-v03/`, never deleted, and a new one is made.
+> - **The zone.** The wallet's zone is its own setting, `lez-wallet-rpc` (`MUSTER_LEZ_WALLET_RPC`), apart from `lez-rpc`, which the LEZ v0.3 multisig, FROST, quest and circle paths keep.
 
 **Status:** design note / plan (2026-09-14); P-L1–P-L4 landed (PR #64 and after: the real
 `LpLezCore`, Mode A's Send λ panel), and Mode B's core and composer landed (exo-45e.9, .7). §8

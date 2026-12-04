@@ -63,14 +63,19 @@ block:
   let recipient = core.createAccount(lakPrivate)
   let dest = "priv:" & recipient.npk & ":" & recipient.vpk
   let amt = amount(a.assets()[0], "100000000")
-  # LEZ v0.3: a privacy-preserving transaction (shield, deshield, private) carries no fee
-  # and pays none ("fee-exempt under the interim policy", the sequencer's fees.rs); its
-  # cost is the proof, minutes of the sender's own machine
+  # LEZ v0.4 (exo-7a3.11): every rail pays a fee, priced by the wallet's dry run. A
+  # privacy-preserving transaction pays it from inside the proof, out of a reserve; a
+  # public one declares a max_fee. The surplus is refunded either way.
   let sf = a.estimateFee(pub, dest, amt)
-  doAssert sf.fee.raw == "0" and "fee-exempt" in sf.note and "proof" in sf.note, sf.note
-  # a public transfer pays a fee, declared up to the LEZ wallet's cap; the rest is refunded
+  doAssert sf.fee.raw == "2968" and "inside the proof" in sf.note and "134400000" in sf.note and
+           "refunded" in sf.note, sf.note
   let pf = a.estimateFee(pub, core.createAccount(lakPublic).id, amt)
-  doAssert pf.fee.raw == "134400000" and "at most" in pf.note, pf.note
+  doAssert pf.fee.raw == "2968" and "at most" in pf.note and "proof" notin pf.note, pf.note
+  # a transfer the wallet cannot price raises, never a zero fee
+  core.quote = LezFeeQuote(ok: false, error: "it would revert: insufficient funds")
+  doAssertRaises(WalletError): discard a.estimateFee(pub, dest, amt)
+  doAssertRaises(WalletError): discard a.prepareTransfer(pub, dest, amt)
+  core.quote = LezFeeQuote()
 
   let tx = a.submit(a.prepareTransfer(pub, dest, amt), ks)
   doAssert a.balance(pub, a.assets()[0]).raw == "900000000", "sender debited immediately"
@@ -115,6 +120,15 @@ block:
   doAssert not parseEnvelope("not json").success
   doAssert not parseEnvelope("""{"success":false,"error":"x"}""").success
   doAssert parseEnvelope("""{"success":true,"tx_hash":"0xabc"}""").success
+  # lez_core 0.8.0's dry run prices a transfer (exo-7a3.11): fee at the head, what it holds
+  let pub04 = parseFeeQuote("""{"success":false,"tx_hash":"","is_dry_run":true,"dry_run":{"fee_at_head":"3104","reserve_at_head":"0","revert_reason":null},"fee":{"kind":"public","max_fee":"150000000","gas_limit":"120000","tip":"0","payer":"x"},"error":""}""")
+  doAssert pub04.ok and pub04.fee == "3104" and pub04.held == "150000000", $pub04
+  let prv04 = parseFeeQuote("""{"success":false,"tx_hash":"","is_dry_run":true,"dry_run":{"fee_at_head":"9000","reserve_at_head":"45000","revert_reason":null},"fee":{"kind":"private","reserve":"45000","tip":"0","payer":"x","refund_to":null},"error":""}""")
+  doAssert prv04.ok and prv04.fee == "9000" and prv04.held == "45000", $prv04
+  doAssert not parseFeeQuote("""{"is_dry_run":true,"dry_run":{"fee_at_head":"1","revert_reason":"no funds"},"error":""}""").ok
+  doAssert not parseFeeQuote("""{"success":false,"is_dry_run":false,"dry_run":null,"error":"transfer_public: wallet FFI error 4"}""").ok
+  doAssert not parseFeeQuote("""{"success":true,"tx_hash":"0xabc","is_dry_run":false,"dry_run":null,"error":""}""").ok, "a real send is no quote"
+  doAssert not parseFeeQuote("").ok and not parseFeeQuote("nope").ok
 
   # insufficient funds → raise
   raised = false

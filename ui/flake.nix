@@ -49,9 +49,9 @@
     logos-delivery-module.url = "github:logos-co/logos-delivery-module/acfe1027050fd5eb9e6283daec77ba41634a5473";
     # The LEZ wallet (P-L3): muster_module calls lez_core over lp_* to send assets on
     # the zone, so it must be in the runner's module set for lp_client_create("lez_core")
-    # to resolve. lez_core 0.5.0, LEZ 0.3.0 (b89e5d2, exo-eb6.4): lez_core 0.8.0 is LEZ
-    # v0.4.1, a migration of its own (exo-ca2). The demo/ speed build keeps its own older pin.
-    lez_core.url = "github:logos-blockchain/logos-execution-zone-module/b89e5d24df5babc2490d2e5d47756fb1f33435dd";
+    # to resolve. lez_core 0.8.0, LEZ v0.4.1 (bffb708, exo-7a3.11); same pin as
+    # module/flake.nix. The demo/ speed build keeps its own older pin.
+    lez_core.url = "github:logos-blockchain/logos-execution-zone-module/bffb7082b15a942055e7f0e0f4f847baa3d37396";
     # The platform's EVM wallet modules, at the 0.2.x line Basecamp 0.4.0's catalog serves
     # (exo-7a3.5); same pins as module/flake.nix. muster_module calls keystore_module (accounts),
     # signer_manager_module (signing approvals), eth_rpc_module (chains) and tx_sender_module

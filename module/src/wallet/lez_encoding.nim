@@ -64,12 +64,21 @@ proc parseKeyNode*(json: string): tuple[npk, vpk: string] =
   except CatchableError:
     (npk: "", vpk: "")
 
+proc isV03WalletConfig*(configJson: string): bool =
+  ## A wallet config lez_core 0.5 (LEZ v0.3) wrote: a `sequencers` list. lez_core 0.8.0
+  ## (LEZ v0.4.1) reads one `sequencer` and cannot open that wallet (exo-7a3.11).
+  try:
+    let c = parseJson(configJson)
+    c.kind == JObject and c.hasKey("sequencers") and not c.hasKey("sequencer")
+  except CatchableError: false
+
 proc pointWalletConfig*(configJson, sequencer: string): tuple[changed: bool, json: string] =
   ## lez_core writes its own default wallet config, pointed at the public testnet. An
-  ## instance on another zone (MUSTER_LEZ_RPC / the lez-rpc setting: a local v0.3 chain,
-  ## exo-eb6.4) points that config at its zone, keeping everything else. `changed` is
-  ## false when it already names that zone (a trailing slash apart), when no zone is
-  ## named, or when the config cannot be read: then it is left as lez_core wrote it.
+  ## instance whose wallet is on another zone (MUSTER_LEZ_WALLET_RPC / the lez-wallet-rpc
+  ## setting: a local zone) points that config at it, keeping everything else. LEZ v0.4.1's
+  ## config names one `sequencer: {sequencer_addr}`. `changed` is false when it already
+  ## names that zone (a trailing slash apart), when no zone is named, or when the config
+  ## cannot be read: then it is left as lez_core wrote it.
   result = (false, configJson)
   if sequencer.len == 0: return
   var c: JsonNode
@@ -77,16 +86,19 @@ proc pointWalletConfig*(configJson, sequencer: string): tuple[changed: bool, jso
   except CatchableError: return
   if c.kind != JObject: return
   let want = sequencer.strip(chars = {'/'}, leading = false)
-  let seqs = c{"sequencers"}
-  if seqs != nil and seqs.kind == JArray and seqs.len == 1 and
-     seqs[0]{"sequencer_addr"}.getStr().strip(chars = {'/'}, leading = false) == want:
+  let cur = c{"sequencer"}
+  if cur != nil and cur.kind == JObject and
+     cur{"sequencer_addr"}.getStr().strip(chars = {'/'}, leading = false) == want:
     return
-  c["sequencers"] = %*[{"sequencer_addr": sequencer}]
+  var conn = (if cur != nil and cur.kind == JObject: cur.copy() else: newJObject())
+  conn["sequencer_addr"] = %sequencer
+  c["sequencer"] = conn
+  if c.hasKey("sequencers"): c.delete("sequencers")
   result = (true, $c)
 
-const LezDefaultWalletConfig* = """{"sequencers":[{"sequencer_addr":"https://testnet.lez.logos.co/"}],"seq_poll_timeout":"12s","seq_tx_poll_max_blocks":5,"seq_poll_max_retries":5,"seq_block_poll_max_amount":100,"multi_sequencer_client_config":{"distribution_limit":1,"calibration_limit":100},"gas_limit":2000000}"""
-  ## The wallet config lez_core 0.5.0 (LEZ v0.3.0) writes when none exists: WalletConfig's
-  ## Default (lez/wallet/src/config.rs), as read back from a wallet it created.
+const LezDefaultWalletConfig* = """{"sequencer":{"sequencer_addr":"https://testnet.lez.logos.co/"},"seq_poll_timeout":"12s","seq_tx_poll_max_blocks":5,"seq_poll_max_retries":5,"seq_block_poll_max_amount":100,"gas_limit":10000000,"public_gas_margin_percent":25,"fee_headroom_blocks":5}"""
+  ## The wallet config lez_core 0.8.0 (LEZ v0.4.1) writes when none exists: WalletConfig's
+  ## Default (lez/wallet/src/config.rs @ v0.4.1; gas_limit = MAX_GAS_EXEC = 2 × 5_000_000).
 
 proc newWalletConfig*(sequencer: string): string =
   ## The config a NEW wallet starts from on `sequencer`'s zone, written before lez_core
@@ -95,3 +107,13 @@ proc newWalletConfig*(sequencer: string): string =
   ## is the default zone: then lez_core writes its own default.
   let (changed, json) = pointWalletConfig(LezDefaultWalletConfig, sequencer)
   if changed: json else: ""
+
+proc lezInitialKeyHex*(answer: string): string =
+  ## lez_core 0.8.0's get_public_account_initial_key answer (the 32-byte key commitment, hex)
+  ## as LEZ v0.4.1's 33-byte initial key: KeyType::Schnorr (0) first, the only key type at
+  ## v0.4.1 (exo-7a3.11). An answer already 33 bytes long is kept; anything else is "".
+  let h = answer.strip().toLowerAscii()
+  if not h.allCharsInSet(HexDigits): return ""
+  if h.len == 66: return h
+  if h.len == 64: return "00" & h
+  ""

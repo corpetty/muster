@@ -112,12 +112,18 @@ case "${1:-account}" in
     echo "funder on $URL: Public/$id (hex $(hex "$id")), holding $(balance)" ;;
   balance) balance ;;
   fund)
-    [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "usage: $0 [--zone Z] fund <public account id, hex or base58> <amount> [<its public key, hex>]" >&2; exit 2; }
+    [ $# -eq 3 ] || [ $# -eq 4 ] || { echo "usage: $0 [--zone Z] fund <public account id, hex or base58> <amount> [<its initial key (v0.4.1) or public key (v0.4.0-rc3), hex>]" >&2; exit 2; }
     answers || { echo "$URL does not answer" >&2; exit 1; }
-    # v0.4 admits a public account no one has used yet only by its key: pass it as the 4th argument
-    # (v0.3's CLI has no --to-pk, and needs none: there any account can be paid)
+    # v0.4 admits a public account no one has used yet only by its key: pass it as the 4th argument.
+    # v0.4.1's CLI takes the account's initial key (--to-initial-key, as lez_core's
+    # get_public_account_initial_key and muster's wallet_lez_setup give it); v0.4.0-rc3's took
+    # its public key (--to-pk). v0.3's CLI has neither, and needs none: there any account can be paid.
     to=(--to "Public/$(b58 "$2")")
-    [ $# -eq 4 ] && w auth-transfer send --help 2>/dev/null | grep -q -- --to-pk && to=(--to-pk "$4")
+    if [ $# -eq 4 ]; then
+      help=$(w auth-transfer send --help 2>/dev/null)
+      if grep -q -- --to-initial-key <<<"$help"; then to=(--to-initial-key "$4")   # the key names the account
+      elif grep -q -- --to-pk <<<"$help"; then to=(--to-pk "$4"); fi
+    fi
     w auth-transfer send --amount "$3" --from "Public/$(funder_id)" "${to[@]}" ;;
   deploy)
     [ $# -eq 2 ] && [ -f "$2" ] || { echo "usage: $0 [--zone Z] deploy <program.bin (risc0's R0BF)>" >&2; exit 2; }

@@ -54,7 +54,7 @@ case "$ZONE" in
   testnet) URL="https://testnet.lez.logos.co"; DEFSTATE=.run/lez-split; ZONE_ENV=() ;;
   local)   URL="http://127.0.0.1:3040"; DEFSTATE=.run/lez-split-local
            infra/lez/localnet.sh >/dev/null || { echo "the local LEZ zone did not start"; exit 1; }
-           ZONE_ENV=(MUSTER_LEZ_RPC="$URL")
+           ZONE_ENV=(MUSTER_LEZ_WALLET_RPC="$URL")
            [ -n "${LEZ_SPLIT_PROVE:-}" ] || ZONE_ENV+=(RISC0_DEV_MODE=1) ;;
   *) echo "LEZ_SPLIT_ZONE is testnet or local, not '$ZONE'"; exit 2 ;;
 esac

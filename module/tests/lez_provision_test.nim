@@ -22,6 +22,9 @@ block:
   doAssert state == "missing", "an unfunded account is not ready: " & detail
   doAssert account in detail and "no faucet" in detail,
     "the detail names the account to fund and says why nothing funded it: " & detail
+  # LEZ v0.4: an account no one has used is paid with its initial key too (exo-7a3.11)
+  doAssert ("ik-" & account) in detail and a.initialKeyOf(account) == "ik-" & account, detail
+  doAssert a.initialKeyOf("not-mine") == ""
   echo "1. provision: a public account exists, unfunded, and the account to fund is named OK"
 
 # ── 2. once someone funds it (here, genesis), it is ready ─────────────────────────
