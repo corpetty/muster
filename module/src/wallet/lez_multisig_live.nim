@@ -113,6 +113,33 @@ proc getAccount04*(r: LezRpc, id: seq[byte]): LezAccountState =
   try: accountStateOf(j)
   except ValueError as e: raise newException(WalletError, "LEZ getAccount: " & e.msg)
 
+proc isMethodNotFound*(msg: string): bool =
+  ## Whether a failed call's message is the sequencer's JSON-RPC answer "method not found"
+  ## (code -32601): nim-json-rpc raises with the error object's JSON as its message. Nothing else
+  ## (a timeout, a reset, a cooldown, another error) reads as one.
+  let at = msg.find('{')
+  if at < 0: return false
+  try:
+    let j = parseJson(msg[at .. ^1])
+    j.kind == JObject and j{"code"} != nil and j{"code"}.kind == JInt and j{"code"}.getInt() == -32601
+  except CatchableError: false
+
+proc getZoneId*(r: LezRpc): seq[byte] =
+  ## LEZ v0.4.1's getZoneId: the zone every signature is bound to (32 bytes, answered as hex). A
+  ## zone that does not know the method (v0.4.0-rc3 and older) raises.
+  let j = r.call("getZoneId", newJArray())
+  let s = (if j.kind == JString: j.getStr() else: "")
+  if s.len != 64: raise newException(WalletError, "LEZ getZoneId returned no zone id (" & $j & ")")
+  for i in 0 ..< 32: result.add byte(parseHexInt(s[2*i .. 2*i+1]))
+
+proc getZoneIdOpt*(r: LezRpc): Option[seq[byte]] =
+  ## getZoneId, or none when the zone answers that it has no such method (a zone older than LEZ
+  ## v0.4.1). Every other failure raises.
+  try:
+    some(r.getZoneId())
+  except WalletError as e:
+    if isMethodNotFound(e.msg): none(seq[byte]) else: raise
+
 proc sendTransaction*(r: LezRpc, leeTx: seq[byte]): string =
   ## → the transaction hash (hex) the sequencer accepted into its mempool; not yet landed.
   ## Raises when it answers no hash: an empty hash would read as sent.

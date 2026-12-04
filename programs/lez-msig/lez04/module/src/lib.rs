@@ -38,12 +38,12 @@ pub struct LezMsigModuleImpl;
 
 impl LezMsigV04Module for LezMsigModuleImpl {
     fn health(&mut self) -> String {
-        json!({"ok": true, "busy": jobs::busy(), "prover": "local", "line": "v0.4",
+        // version: Muster takes a v0.4 prover only at 0.3.x, the one that speaks LEZ v0.4.1
+        json!({"ok": true, "busy": jobs::busy(), "prover": "local", "line": "v0.4", "version": env!("CARGO_PKG_VERSION"),
                "devMode": std::env::var("RISC0_DEV_MODE").map(|v| !v.is_empty() && v != "0").unwrap_or(false),
-               "programImageId": msig_host04::image_id_hex(),
-               // D19 (exo-3dc): the next program, which can rotate; each request proves with the guest
-               // its program's image on the zone names
-               "nextImageId": msig_host04::exec::image_hex(&msig_host04::next_program().id()), "rotation": true})
+               // its one guest (D20 since LEZ v0.4.1), which can rotate (D19); a request whose
+               // program on the zone runs another image is refused (wrong-program)
+               "programImageId": msig_host04::image_id_hex(), "rotation": true})
         .to_string()
     }
 

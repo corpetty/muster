@@ -10,12 +10,14 @@
 use std::collections::HashMap;
 
 use key_protocol::key_management::group_key_holder::GroupKeyHolder;
-use lee::{PrivateKey, PublicKey, V03State};
+use lee::{V03State};
 use lee_core::{
     account::{Account, AccountId, Actor},
     native_token::{Message as NativeMessage, NATIVE_TOKEN_PROGRAM_ID},
     Commitment, MembershipProof,
 };
+#[allow(unused_imports)]
+use lee::test_utils::{privacy_witness_for, signed_by, witness_for, TestSigner};
 use msig_core::sign::Signer;
 use msig_core::*;
 use msig_host04::{native_state, program, vault_balance, Msig, PrivateFee, Proven};
@@ -48,9 +50,9 @@ impl Room {
     fn states(&self, ids: &[AccountId]) -> HashMap<Actor, lee_core::account::ActorState> {
         ids.iter().map(|id| (Actor::native_balance(*id), native_state(&self.state.get_account_by_id(*id)))).collect()
     }
-    fn land(&mut self, p: Proven, keys: &[&PrivateKey]) {
+    fn land(&mut self, p: Proven, keys: &[&TestSigner]) {
         self.block += 1;
-        self.state.transition_from_privacy_preserving_transaction(&p.signed(keys), self.block, self.block * 1000).expect("accepted");
+        self.state.transition_from_privacy_preserving_transaction(&signed(&p, keys), self.block, self.block * 1000).expect("accepted");
         if p.post.is_some() {
             self.note = p.post;
         }
@@ -63,14 +65,14 @@ fn setup(targets: Vec<Key>) -> Room {
     std::env::set_var("RISC0_DEV_MODE", "1");
     let m = Msig::private(AccountId::new([0xa4; 32]), &program().id(), rand::random(), &GroupKeyHolder::new());
     let s: Vec<Signer> = (0..3).map(|_| Signer::random()).collect();
-    let depositor = PrivateKey::try_new([7; 32]).unwrap();
-    let dep = AccountId::from(&PublicKey::new_from_private_key(&depositor));
+    let depositor = TestSigner::new(7);
+    let dep = depositor.account_id();
     let inbox = AccountId::new(INBOX);
     let state = V03State::new()
-        .with_named_programs([(m.program, program())])
+        .with_programs_at([(m.program, program(), false)])
         .with_public_account_balances([(inbox, 1), (AccountId::new(PAYEE), 1), (dep, 100_000)]);
     let mut r = Room { state, m, s, note: None, fee_note: Account::default(), block: 0 };
-    let p = r.m.top_up_fee_tx(dep, 0, 1_000, None, FEE, inbox, r.states(&[dep, inbox])).unwrap();
+    let p = r.m.top_up_fee_tx(dep, 0, 1_000, None, r.states(&[dep, inbox])).unwrap();
     r.land(p, &[&depositor]);
     let config = Config {
         members: r.s.iter().map(|x| Member { key: x.key(), roles: role::ALL, weight: 1 }).collect(),
@@ -113,4 +115,11 @@ fn a_call_outside_the_targets_list_is_refused_while_proving() {
     let (payee, inbox) = (AccountId::new(PAYEE), AccountId::new(INBOX));
     let e = format!("{:?}", r.m.private_tx(call(&r, 900), r.pre(), Some(r.fee()), r.states(&[payee, inbox])).err().expect("refused"));
     assert!(e.contains("not on this multisig's list of targets"), "got: {e}");
+}
+
+/// A proven private transaction signed by its public signers (LEZ v0.4.1: each signs the message
+/// bound to the zone, here LEE's default, and to every signer's next key).
+#[allow(dead_code)]
+fn signed(p: &Proven, keys: &[&TestSigner]) -> lee::PrivacyPreservingTransaction {
+    lee::PrivacyPreservingTransaction::new(p.message.clone(), privacy_witness_for(&p.message, p.proof.clone(), keys))
 }

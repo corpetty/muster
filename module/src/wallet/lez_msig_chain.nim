@@ -10,16 +10,18 @@
 ## a step by the state it reads back, never by inclusion (docs/labbook/lez-v03-migration.md
 ## trap 8).
 
-import std/[options, tables, times]
+import std/[options, strutils, tables, times]
 import stint
 import ../lez/msig
 import ../lez/msig_gas
 import ../lez/tx as leztx
+import ../lez/keys04
 import ../lez/account_view
 import ../crypto/keystore
 import ./types
 import ./adapter
 import ./lez_multisig_live        # LezRpc
+import ./msig_prover              # the line names (LineV03 | LineV04 | LineV04Rc3) and refuseRc3
 
 type
   MsigRead* = object
@@ -103,24 +105,57 @@ type MsigLive* = ref object of MsigChain
   ks*: Keystore
   payerLabel*: string             ## the keystore label of the member account that sends and pays
   sent: Table[string, float]
-  line*: string                   ## "v0.3" or "v0.4": how this zone wants transactions; "" until read
+  line*: string                   ## the zone's line (LineV03 | LineV04 | LineV04Rc3): how it wants
+                                  ## transactions; "" until a read of it succeeds (never cached from a failure)
+  zone*: seq[byte]                ## LEZ v0.4.1: the zone id every signature is bound to (getZoneId)
 
 proc newMsigLive*(rpc: LezRpc, ks: Keystore, chain: string, program: seq[byte], payerLabel: string): MsigLive =
   MsigLive(rpc: rpc, ks: ks, chain: chain, program: program, payerLabel: payerLabel)
 
-proc payer*(c: MsigLive): seq[byte] = publicAccountId(c.ks.lezMemberKey(c.payerLabel))
+proc zoneLineFrom*(v4: bool, readZone: proc(): Option[seq[byte]]): tuple[line: string, zone: seq[byte]] =
+  ## A zone's line from how it answers: v0.3 answers an account in shards; a v0.4 zone that answers
+  ## getZoneId runs v0.4.1, and one that says it has no such method (JSON-RPC method-not-found)
+  ## runs v0.4.0-rc3. Any other failure of that read raises: a timeout is not a line.
+  if not v4: return (LineV03, @[])
+  let z = readZone()
+  if z.isSome: (LineV04, z.get) else: (LineV04Rc3, @[])
 
 proc zoneLine*(c: MsigLive): string =
-  ## The zone's line, from how it answers for the program's own account (deployed, so never
-  ## fresh): v0.4 answers in actor states, v0.3 in shards. Read once.
+  ## The zone's line (LineV03 | LineV04 | LineV04Rc3), from how it answers for the program's own
+  ## account (deployed, so never fresh) and for getZoneId (zoneLineFrom). Read once, and kept
+  ## only once both reads succeeded: a failed read raises and leaves the line unread. sendMsig
+  ## refuses a v0.4.0-rc3 zone by name (refuseRc3).
   if c.line.len == 0:
     let a = c.rpc.getAccount(c.program)
-    c.line = (if a.v4: "v0.4" else: "v0.3")
+    let rpc = c.rpc
+    let got = zoneLineFrom(a.v4, proc(): Option[seq[byte]] = rpc.getZoneIdOpt())
+    c.zone = got.zone
+    c.line = got.line
   c.line
+
+proc memberAccountOn*(ks: Keystore, label: string, line: string): tuple[id, admitKey: seq[byte]] =
+  ## A member account of this keystore on a zone of `line`, and the key a funder names to pay it
+  ## while no one has used it: on LEZ v0.4.1 the account its member key's nonce-0 key state names
+  ## (keys rotate per nonce) and that 33-byte key state (`funder.sh fund … <it>`, the CLI's
+  ## --to-initial-key); on v0.3 the account of its x-only key, and that key. The one derivation
+  ## payer() and lez_member_account share.
+  refuseRc3(line)
+  if line == LineV04:
+    let k = ks.lezMemberKeyState04(label, 0.u128)
+    (accountIdOfKeyState04(k), k)
+  else:
+    let k = ks.lezMemberKey(label)
+    (publicAccountId(k), k)
+
+proc payer*(c: MsigLive): seq[byte] =
+  ## This member's account that sends and pays (memberAccountOn at this zone's line).
+  memberAccountOn(c.ks, c.payerLabel, c.zoneLine()).id
 
 proc account*(c: MsigLive, id: seq[byte]): LezAccountState =
   ## An account read for this zone's line: on v0.4 an account no one has used reads as fresh.
-  if c.zoneLine() == "v0.4": c.rpc.getAccount04(id) else: c.rpc.getAccount(id)
+  let line = c.zoneLine()
+  refuseRc3(line)
+  if line == LineV04: c.rpc.getAccount04(id) else: c.rpc.getAccount(id)
 
 method readMsig*(c: MsigLive, account: seq[byte]): MsigRead =
   let h = c.rpc.lastBlockId()
@@ -144,13 +179,14 @@ method sendMsig*(c: MsigLive, shards: seq[LezShard], instruction: seq[byte]): Ms
   ## create key is the envelope's first 32 bytes and a public placement its 33rd (v04/src/lib.rs).
   ## A payee no one has used yet is left undeclared, so its credit waits for it as a pending
   ## message rather than refusing the transaction.
-  let payer = c.payer()
   var hashOf: array[32, byte]
   var txBytes: seq[byte]
   var want: string
   try:
+    refuseRc3(c.zoneLine())
+    let payer = c.payer()
     let nonce = c.account(payer).nonce
-    if c.zoneLine() == "v0.4":
+    if c.zoneLine() == LineV04:
       # a refused v0.4 transaction burns its whole gas limit, so the limit is this step's own
       # (lez/msig_gas.nim, exo-50c), never the wallet's 2M default
       let (_, op) = decodePublicEnvelope(instruction)
@@ -171,10 +207,15 @@ method sendMsig*(c: MsigLive, shards: seq[LezShard], instruction: seq[byte]): Ms
         m.evidence = @[LezEvidence(kind: ekPda, pdaProgram: c.program, seed: stateSeed(instruction[0 ..< 32]))]
       # the cap covers the reserve over the wire bytes too; the fee fields are fixed-size, so
       # the length with a zero cap is the length with the real one
-      let wire = leeTxPublic(m, @[LezWitness(signature: newSeq[byte](64), xonly: newSeq[byte](32))]).len
+      # LEZ v0.4.1: the payer's witness is its authentication data at its nonce (the initial key
+      # first at nonce 0) and the key state it rotates to; the signed value is bound to the zone
+      # and to that next key
+      let next = c.ks.lezMemberKeyState04(c.payerLabel, nonce + 1.u128)
+      let authLen = (if nonce == 0.u128: 129 else: 96)
+      let wire = leeTxPublic(m, @[LezWitness4(authData: newSeq[byte](authLen), next: next)]).len
       m.fee.get.maxFee = maxFeeFor(gas, wire, c.rpc.feeCeiling()).stuint(128)
-      hashOf = messageHash(m)
-      let ws = @[LezWitness(signature: c.ks.lezMemberSign(c.payerLabel, hashOf), xonly: c.ks.lezMemberKey(c.payerLabel))]
+      hashOf = messageWithKeys(m, c.zone, @[next])
+      let ws = @[LezWitness4(authData: c.ks.lezMemberAuth04(c.payerLabel, nonce, hashOf), next: next)]
       want = publicTxHash(m, ws)
       txBytes = leeTxPublic(m, ws)
     else:
@@ -185,6 +226,7 @@ method sendMsig*(c: MsigLive, shards: seq[LezShard], instruction: seq[byte]): Ms
       want = publicTxHash(m, ws)
       txBytes = leeTxPublic(m, ws)
   except MsigDecodeError as e: return MsigSent(ok: false, error: "not a public lez-msig instruction: " & e.msg)
+  except UnsupportedZone as e: return MsigSent(ok: false, error: e.msg)
   except CatchableError as e: return MsigSent(ok: false, error: "could not prepare the transaction: " & e.msg)
   try:
     let got = c.rpc.sendTransaction(txBytes)

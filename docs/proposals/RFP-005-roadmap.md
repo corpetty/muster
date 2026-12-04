@@ -33,14 +33,20 @@ The R&D Program team reviews the program before the external audit.
 Released: [muster-v0.4.0](https://github.com/corpetty/muster/releases/tag/muster-v0.4.0)
 (2026-11-23) carries both postures on LEZ 0.4 and both provers. `lez_msig_module` 0.1.1 is the
 LEZ v0.3 prover and `lez_msig_v04_module` 0.2.0 the v0.4 one; Muster calls the one its zone
-needs. [muster-v0.5.0](https://github.com/corpetty/muster/releases/tag/muster-v0.5.0) (2026-11-24)
+needs. The v0.4 line moved to LEZ v0.4.1 on 2026-12-04 (`lez_msig_v04_module` 0.3.0, one guest
+with rotation, D20; not yet released or deployed beyond local zones). [muster-v0.5.0](https://github.com/corpetty/muster/releases/tag/muster-v0.5.0) (2026-11-24)
 is the security release that followed an outside review of 0.4.0.
 
 ## M1: the multisig on LEZ 0.4
 
 **Built.**
 - The actor adapter over the same `msig_core`, in its own workspace (`programs/lez-msig/lez04`, PR #387).
-- Deployed immutable on the 0.4.0-rc3 devnet at
+- Ported to **LEZ v0.4.1** (2026-12-04; `docs/labbook/lez-v04-port.md` §21–§28): public keys that
+  rotate per nonce and signatures bound to the zone, actors with an authority, private fees priced
+  by size, a top-up whose depositor pays its fee publicly; one guest (`c0ee6351…888f`) with
+  rotation. On a local v0.4.1 zone: the LEE-state tests, `live_public04`, `live_private04`,
+  `live_exec04`, and `lez_msig_private_e2e` §1–§14, in CI.
+- Was deployed immutable on the 0.4.0-rc3 devnet (since reset) at
   `2tTh5nUpBxtTAoQBCQbzmG32JGapm2KaEpH9oxktGanG`. On it:
   - **Public posture:** create on a fresh PDA, a refusal below threshold, a 2-of-3 payment.
     Muster's own room flow passed 7/7.
@@ -84,13 +90,13 @@ is the security release that followed an outside review of 0.4.0.
   successor before signing; one transaction retires the vault and moves its configuration and
   balance; the removed member is re-keyed out; late deposits are swept forward. `lez_msig_private_e2e`
   §13–§14 run it on a local v0.4 zone, in CI. Left:
-  - deploying `lez04/artifacts/msig-next.bin` immutable on the devnet, making it the default
-    program, releasing `lez_msig_v04_module` 0.2.1, and pointing `lez-msig-program` at it;
+  - deploying `lez04/artifacts/msig.bin` (the one v0.4.1 guest, rotation included) immutable on a
+    v0.4.1 devnet, releasing `lez_msig_v04_module` 0.3.0, and pointing `lez-msig-program` at it;
   - a real-proving benchmark of the fee sweep, the rotation and a sweep;
   - **waiting on funds:** the devnet funder (`Public/A7D1JP1LZv9WnCuSZ5y89by5BvgbWJ7m4gUPzVM7KWDZ`)
     holds 0 LEZ as of 2026-12-01; about 150M covers the deploy and the benchmark.
-- Existing devnet multisigs stay on the old program and move by D11's migration, which has no
-  room flow.
+- The rc3 devnet's multisigs went with its reset; nothing older runs on v0.4.1, so there is no
+  old program to migrate from.
 - A private Queue's slack is shorter than its proof (exo-30b).
 - A laptop-class benchmark (exo-0d3.15).
 - **Acceptance:** the dogfood journey in Basecamp (exo-d4b). A 2-of-3 private multisig on the
@@ -195,7 +201,7 @@ follows M1 and M2.
 | P.2 cost against M, M ≥ 5 viable | ✅ | about 11.5 s per approval on 0.4 |
 | S.1 LEZ, private accounts | ✅ | |
 | S.2 the room on `chat_module` | ↪ | deliberation ✅ (#388); full binding exo-13f (M4) |
-| S.3/S.4 testnet 0.4, deployed | ✅ | the 0.4.0-rc3 devnet, both postures |
+| S.3/S.4 testnet 0.4, deployed | ⏳ | both postures ran on the 0.4.0-rc3 devnet (reset since); ported to v0.4.1 and green on a local v0.4.1 zone, not yet deployed on a v0.4.1 network |
 | S.5/S.6 e2e in CI, green | ✅ | local v0.3 and v0.4 zones in CI (#405) |
 | S.7 a test per hard requirement | 🟡 | the map ✅ (`lez-msig-guarantees.md` §3); some requirements still have no test |
 | S.8–S.10 README, API, CLI docs | 🟡 | exo-05d (M3), exo-c3b (M2) |

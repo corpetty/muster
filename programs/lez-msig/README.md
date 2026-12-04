@@ -80,11 +80,14 @@ CI runs the check (`lez-msig-idl` in `.github/workflows/lez-e2e.yml`).
 ```
 infra/lez/localnet.sh                                          # a LEZ v0.3.0 zone on :3040 (from the repo root)
 infra/lez/localnet.sh deploy programs/lez-msig/artifacts/msig.bin   # prints the program's account id
-MUSTER_LEZ_VERSION=v0.4.0-rc3 infra/lez/localnet.sh            # or a v0.4 zone; deploy lez04/artifacts/msig.bin
+MUSTER_LEZ_VERSION=v0.4.1 infra/lez/localnet.sh                # or a v0.4 zone; deploy lez04/artifacts/msig.bin
 ```
 
-On the LEZ 0.4.0-rc3 devnet (`http://46.225.45.199:3040`), the v0.4 program is deployed immutable
-at `2tTh5nUpBxtTAoQBCQbzmG32JGapm2KaEpH9oxktGanG` (hex `1c0a7ce6…8170d`).
+The v0.4 line targets LEZ v0.4.1 since 2026-12-04: ONE guest (`lez04/artifacts/msig.bin`, image
+`c0ee6351…888f`, rotation included, D20), deployed on local zones only so far. On the LEZ 0.4.0-rc3
+devnet (`http://46.225.45.199:3040`, since reset), the rc3 program was deployed immutable at
+`2tTh5nUpBxtTAoQBCQbzmG32JGapm2KaEpH9oxktGanG`; that program and its prover (`lez_msig_v04_module`
+0.2.x) do not run on v0.4.1.
 
 On the public testnet use `infra/lez/funder.sh --zone testnet deploy …`. It needs the testnet
 funder funded, because v0.3 has no faucet. Then run the live tests against your zone:
@@ -155,7 +158,9 @@ On v0.4 (`msig_exec04`, `lez_msig_v04_module`):
 ## Status
 
 Built for LEZ v0.3 and v0.4, and released with Muster since muster-v0.4.0, which ships both
-provers. Both postures run on the LEZ 0.4.0-rc3 devnet with real proving.
+provers. Both postures ran on the LEZ 0.4.0-rc3 devnet with real proving; the v0.4 line now targets
+LEZ v0.4.1 and runs on a local v0.4.1 zone (dev-mode receipts), its prover `lez_msig_v04_module`
+0.3.0.
 
 Still to come, per the accepted proposal:
 - rotation on removal (D19);

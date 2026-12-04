@@ -92,11 +92,20 @@ check(maxFeeFor(gas, 830, 9) >= (gas + 830) * 9, "covers the reserve at the next
 check(maxFeeFor(gas, 830, 9) < 134_400_000'u64, "far below the v0.3 wallet default's cap")
 
 echo "4. a private multisig's fee account against the next reserve (exo-8ef)"
-# fee_core's private_fee_required(0, 8, 8) at v0.4.0-rc3: (409_764)·8 + (223_551 + 512)·8, the
-# "about 5.07M at base fee 8" programs/lez-msig/BENCHMARKS.md measured on every private transaction
-check(privateReserve(8, 8) == 5_070_616.u128, "the reserve at base fees 8/8 is LEZ's private fee: " & $privateReserve(8, 8))
-check(privateReserve(10, 3) == (409_764 * 10 + 224_063 * 3).u128, "exec and storage priced apart")
-check(privateReserve(8, 8, effectCycles = 1000) == 5_070_616.u128 + 8_000.u128, "effect cycles at the exec fee")
+# LEZ v0.4.1 prices a private transaction by its effect cycles and its size (fee_core's
+# private_fee_required(cycles, bytes, exec, stor)); the bound takes each at the most the executor
+# proves (200_000 cycles; PROOF_BYTES 223_047 plus 16 KiB): (409_764 + 200_000)·8 + (223_047 +
+# 16_384)·8, msig_host04's private_fee_bound, which v04_fee_bound.rs holds every measured fee under
+# (about 5.75M at 9/9).
+check(privateReserve(8, 8) == 6_793_560.u128, "the reserve at base fees 8/8 bounds LEZ's private fee: " & $privateReserve(8, 8))
+check(privateReserve(10, 3) == ((409_764 + 200_000) * 10 + 239_431 * 3).u128, "exec and storage priced apart")
+check(privateReserve(9, 9) == 7_642_755.u128, "at 9/9 it is msig_host04's private_fee_bound (v04_fee_bound.rs prints 7642755)")
+# a top-up's payer declares its fee publicly: a gas limit of the verification, the cycles and an
+# eighth more and 20_000; at the bound, msig_host04's top_up_fee_bound
+check(topUpFeeBound(10, 3) == ((409_764 + 200_000 + 25_000 + 20_000) * 10 + 239_431 * 3).u128, "a top-up's fee bound")
+check(topUpFeeBound(9, 9) == 8_047_755.u128, "at 9/9 it is top_up_fee_bound (v04_fee_bound.rs prints 8047755)")
+check(topUpFeeBound(9, 9) >= 5_901_714.u128 and privateReserve(9, 9) >= 5_754_474.u128,
+      "each at least the fee a local v0.4.1 zone charged: a top-up's declared 5,901,714, a deposit's 5,754,474")
 proc feeNote(balance: UInt128, other = false): seq[byte] =
   ## lee_core's Account, borsh: nonce u128, then {program: shard} (u32 count, each a key and a u32-sized vec)
   result = @(7.u128.toBytesLE())
@@ -111,10 +120,10 @@ proc feeNote(balance: UInt128, other = false): seq[byte] =
 let reserve = privateReserve(8, 8)
 block:
   let s = feeAccountStatus(feeNote(50_000_000.u128), reserve)
-  check(s.funded and s.balance == 50_000_000.u128 and not s.low and s.covers == 9.u128,
-        "a topped-up account: its balance from the note, enough for 9 transactions")
+  check(s.funded and s.balance == 50_000_000.u128 and not s.low and s.covers == 7.u128,
+        "a topped-up account: its balance from the note, enough for 7 transactions")
 block:
-  let s = feeAccountStatus(feeNote(5_070_615.u128), reserve)
+  let s = feeAccountStatus(feeNote(6_793_559.u128), reserve)
   check(s.low and s.covers == 0.u128, "one short of the reserve is low: the next proof would fail")
 block:
   let s = feeAccountStatus(feeNote(reserve), reserve)

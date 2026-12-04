@@ -9,11 +9,15 @@
 //! - `topup`: a member's public account funds the fee account. Like `fund`, it is proved here and
 //!   signed in the member's own keystore (`sign` → `send`); no key comes here.
 //!
-//! Which program (D19, exo-3dc): the prover embeds two guests, the deployed program and the next one,
-//! which can rotate (`artifacts/msig.bin`, `artifacts/msig-next.bin`). Every request names a program
-//! account; its loader header on the zone names the image it runs, and that picks the guest the
-//! request proves with and the image its private PDA derives from. An image that is neither is
-//! refused (`wrong-program`). A request without `rpc` (a derive) takes the deployed guest.
+//! Which program (D20): since LEZ v0.4.1 the prover embeds ONE guest, which can rotate (D19,
+//! `artifacts/msig.bin`). Every request names a program account; its loader header on the zone names
+//! the image it runs, which must be this guest's (`wrong-program` otherwise), and the image the private
+//! PDA derives from. A request without `rpc` (a derive) takes the guest's image.
+//!
+//! LEZ v0.4.1: a public payer's signature is bound to the zone (getZoneId) and to the key state its
+//! key rotates to, so `fund` and `topup` take `payer` (the account) and `payerNext` (that key state)
+//! and answer `zone`; `send` takes `{authData, next}` witnesses. A top-up's fee is declared and paid
+//! publicly by its payer; every other fee is paid in the proof, priced at the measured size.
 //!
 //! Requests (hex lowercase, no 0x; amounts and nonces as decimal strings):
 //!   {"mode":"derive","program","gms","createKey","rpc"?} → {"account","feeAccount","image","rotates"}: with
@@ -23,11 +27,11 @@
 //!       → {"hash","post","feePost","account","root","fee","proveMs"}: proved and sent. recipients
 //!         are private payees (lee_core::Recipient, borsh hex): a payment to one of their addresses
 //!         is sealed to it and published, for it alone to claim; any other payee is public.
-//!   {"mode":"fund","rpc","program","gms","createKey","pre","feeNote","payerKey","payerNonce","amount"}
-//!       → {"sign","message","proof","post","feePost","account","root","fee","proveMs"}: not sent.
-//!   {"mode":"topup","rpc","program","gms","createKey","feeNote"|null,"payerKey","payerNonce","amount"}
-//!       → {"sign","message","proof","feePost","feeAccount","root","fee","proveMs"}: not sent; the fee
-//!         comes out of `amount`.
+//!   {"mode":"fund","rpc","program","gms","createKey","pre","feeNote","payer","payerNext","payerNonce","amount"}
+//!       → {"sign","zone","message","proof","post","feePost","account","root","fee","proveMs"}: not sent.
+//!   {"mode":"topup","rpc","program","gms","createKey","feeNote"|null,"payer","payerNext","payerNonce","amount"}
+//!       → {"sign","zone","message","proof","feePost","feeAccount","root","fee","proveMs"}: not sent; the
+//!         payer declares and pays the fee publicly (fee: its cap), the fee account receives `amount`.
 //!   exec's Create registers the vault's recovery binding, so anyone can pay its address publicly;
 //!   exec's "collect" ([positions]) collects such deposits in the same proof (→ "collected"), and
 //!   "collectFrom" (a cursor) collects every one from there, up to 4, answering "inboundNext".
@@ -36,7 +40,7 @@
 //!   {"mode":"scan","rpc","program","gms","createKey","from"?}
 //!       → {"found","post","block","hash","feeFound","feePost","scanned","inboundNext"}: the newest
 //!         notes on chain, and the deposits' cursor (the first deposit no block collected).
-//!   {"mode":"send","rpc","message","proof","witnesses":[{"signature","publicKey"}]} → {"hash"}
+//!   {"mode":"send","rpc","message","proof","witnesses":[{"authData","next"}]} → {"hash"}
 //! D19's rotation (exo-3dc), only at a program that can rotate; `next` names the successor
 //! {"gms","createKey"}, a new group secret and a new create key, which the request's members hold:
 //!   {"mode":"feeSweep","rpc","program","gms","createKey","feeNote","next":{…,"feeNote"?}}
@@ -66,9 +70,9 @@ use common::transaction::LeeTransaction;
 use key_protocol::key_management::group_key_holder::GroupKeyHolder;
 use lee::{
     privacy_preserving_transaction::{
-        circuit::Proof, message::Message as PpMessage, witness_set::WitnessSet as PpWitnessSet, PrivacyPreservingTransaction,
+        circuit::Proof, message::Message as PpMessage, PrivacyPreservingTransaction,
     },
-    PublicKey, Recipient, Signature,
+    Recipient,
 };
 use lee_core::{
     account::{Account, AccountId, Actor, ActorState},
@@ -84,7 +88,11 @@ use std::sync::{Mutex, OnceLock};
 use lee::{program::Program, ProgramId};
 use msig_core::{Action, Stored};
 
-use crate::{fee_inbox, next_program, private_reserve, program, vault_balance, Msig, PrivateFee, Proven};
+use lee::public_transaction::WitnessEntry;
+use lee_core::signing_key::SigningKeyState;
+use program_loader_core::LoaderActorState;
+
+use crate::{fee_inbox, private_fee_bound, program, vault_balance, Msig, PrivateFee, Proven};
 
 fn h32(v: &Value, k: &str) -> Result<[u8; 32], String> {
     let s = v.get(k).and_then(Value::as_str).ok_or(format!("missing {k}"))?;
@@ -116,29 +124,28 @@ fn id_hex(a: &AccountId) -> String {
     hex::encode(a.as_ref() as &[u8])
 }
 
-/// The images this prover proves for (D19): the deployed program's, and the next one's, which can
-/// rotate. Read once: each is the hash of an embedded guest.
-fn images() -> &'static (ProgramId, ProgramId) {
-    static IDS: OnceLock<(ProgramId, ProgramId)> = OnceLock::new();
-    IDS.get_or_init(|| (program().id(), next_program().id()))
+/// The image this prover proves for: its one embedded guest's (D20 since LEZ v0.4.1). Read once.
+fn image() -> &'static ProgramId {
+    static ID: OnceLock<ProgramId> = OnceLock::new();
+    ID.get_or_init(|| program().id())
 }
 
-/// The guest that runs `image`, if this prover embeds it.
+/// The guest that runs `image`, if this prover embeds it: an image it does not know is refused
+/// (`wrong-program`), since it cannot prove for a program it does not hold.
 fn guest_for(image: &ProgramId) -> Result<Program, String> {
-    let (deployed, next) = images();
-    if image == deployed {
+    if image == self::image() {
         Ok(program())
-    } else if image == next {
-        Ok(next_program())
     } else {
-        Err(format!("wrong-program: the program's image ({}) is neither of this prover's guests ({} deployed, {} next)",
-                    image_hex(image), image_hex(deployed), image_hex(next)))
+        Err(format!("wrong-program: the program's image ({}) is not this prover's guest ({})",
+                    image_hex(image), image_hex(self::image())))
     }
 }
 
-/// Whether a program of this image can rotate (D19): the next guest can; the deployed one predates it.
+/// Whether a program of this image can rotate (D19): this prover's guest can. The rc3 line's
+/// deployed program could not, and an image this prover does not embed it cannot prove for at all,
+/// so either reads as no: its members move it by migration (D11).
 pub fn rotates(image: &ProgramId) -> bool {
-    image == &images().1
+    image == self::image()
 }
 
 /// An image id as risc0 prints it: its words little-endian, hex.
@@ -150,7 +157,7 @@ pub fn image_hex(image: &ProgramId) -> String {
 async fn header_of(c: &SequencerClient, program_id: AccountId) -> Result<ProgramHeader, String> {
     let loader = c.get_account(program_id).await.map_err(|e| format!("getAccount(program): {e}"))?
         .ok_or("the program is not deployed on this zone")?;
-    ProgramHeader::from_loader_actor_state(loader.data.actor_state(PROGRAM_LOADER_ACCOUNT_ID).as_ref())
+    <ProgramHeader as LoaderActorState>::from_loader_actor_state(loader.data.actor_state(PROGRAM_LOADER_ACCOUNT_ID).as_ref())
         .ok_or_else(|| "the program's account holds no loader header".to_string())
 }
 
@@ -232,9 +239,17 @@ async fn actor_states(c: &SequencerClient, actors: &[Actor]) -> Result<HashMap<A
     Ok(out)
 }
 
-async fn reserve(c: &SequencerClient) -> Result<u128, String> {
+/// The next block's highest base fees (exec, stor), which every private fee here is priced at.
+async fn pricing(c: &SequencerClient) -> Result<(u64, u64), String> {
     let q = c.get_fee_state().await.map_err(|e| format!("getFeeState: {e}"))?;
-    Ok(private_reserve(0, q.next_base_fee_exec_ceiling, q.next_base_fee_stor_ceiling))
+    Ok((q.next_base_fee_exec_ceiling, q.next_base_fee_stor_ceiling))
+}
+
+/// A private transaction's fee at most, at these base fees, before it is measured: what a fee
+/// account must hold to pay it (`fee-too-low`). The proof pays the measured fee (`Proven::fee`),
+/// which never exceeds this: a transaction metering past its bounds is refused (`fee-over-bound`).
+fn bound(exec: u64, stor: u64) -> u128 {
+    private_fee_bound(exec, stor)
 }
 
 async fn send(c: &SequencerClient, tx: PrivacyPreservingTransaction) -> Result<String, String> {
@@ -247,8 +262,12 @@ fn proved(e: lee::error::LeeError) -> String {
 }
 
 /// The unsigned answer of a deposit or top-up: what the payer signs, and what `send` carries back.
-fn unsigned(p: &Proven) -> Value {
-    json!({"sign": hex::encode(p.hash()), "message": hexb(&p.message), "proof": hexb(&p.proof)})
+/// LEZ v0.4.1 binds a signature to the zone and to the key the payer rotates to (`payerNext`, the
+/// hex of its 33-byte key state, from the payer's own keystore), so the request names it.
+fn unsigned(p: &Proven, zone: &[u8; 32], req: &Value) -> Result<Value, String> {
+    let next = key_state(req, "payerNext")?;
+    Ok(json!({"sign": hex::encode(p.hash(zone, &[next])), "message": hexb(&p.message), "proof": hexb(&p.proof),
+              "zone": hex::encode(zone)}))
 }
 
 async fn run(req: Value) -> Result<Value, String> {
@@ -261,7 +280,7 @@ async fn run(req: Value) -> Result<Value, String> {
         // with an rpc, the program's own image (D19: the deployed one, or the next); else the deployed
         let image = match req.get("rpc").and_then(Value::as_str) {
             Some(rpc) => image_on(&client(&req)?, rpc, program_id).await?,
-            None => images().0,
+            None => *image(),
         };
         let m = msig_of(&req, &image, guest_for(&image)?)?;
         return Ok(json!({"account": id_hex(&m.account()), "feeAccount": id_hex(&m.fee_account().expect("private")),
@@ -297,9 +316,11 @@ async fn run(req: Value) -> Result<Value, String> {
     }
     let fee_note = account(&req, "feeNote")?;
     let inbox = fee_inbox();
-    let amount_fee = reserve(&c).await?;
+    let (exec, stor) = pricing(&c).await?;
+    let m = m.with_fee_pricing(exec, stor);
+    let amount_fee = bound(exec, stor);
     if mode == "topup" {
-        let payer = AccountId::from(&PublicKey::try_new(h32(&req, "payerKey")?).map_err(|e| format!("payerKey: {e:?}"))?);
+        let payer = AccountId::new(h32(&req, "payer")?);
         let (pre, root) = match &fee_note {
             None => (None, String::new()),
             Some(n) => {
@@ -309,12 +330,12 @@ async fn run(req: Value) -> Result<Value, String> {
         };
         let st = states(&c, &[payer, inbox]).await?;
         let t = Instant::now();
-        let p = m.top_up_fee_tx(payer, num(&req, "payerNonce")?, num(&req, "amount")?, pre, amount_fee, inbox, st).map_err(proved)?;
-        let mut out = unsigned(&p);
+        let p = m.top_up_fee_tx(payer, num(&req, "payerNonce")?, num(&req, "amount")?, pre, st).map_err(proved)?;
+        let mut out = unsigned(&p, &zone(&c).await?, &req)?;
         out["feePost"] = json!(hexb(p.fee_post.as_ref().ok_or("the fee account's new note does not decrypt")?));
         out["feeAccount"] = json!(id_hex(&fee_id));
         out["root"] = json!(root);
-        out["fee"] = json!(amount_fee.to_string());
+        out["fee"] = json!(p.fee.to_string());
         out["proveMs"] = json!(t.elapsed().as_millis());
         return Ok(out);
     }
@@ -367,9 +388,7 @@ async fn run(req: Value) -> Result<Value, String> {
                 inbound_next = Some(next);
             }
             for pos in positions {
-                let page = c.get_publications(pos, 1).await.map_err(|e| format!("getPublications: {e}"))?;
-                let body = page.into_iter().find(|(p, _)| *p == pos).and_then(|(_, p)| m.inbound(&p))
-                    .ok_or(format!("no deposit to this vault at position {pos}"))?;
+                let body = deposit_at(&c, &m, pos).await?;
                 let path = c.get_message_path(pos).await.map_err(|e| format!("getMessagePath: {e}"))?
                     .ok_or(format!("no path for position {pos}"))?;
                 claims.push(m.claim(body, path));
@@ -380,9 +399,9 @@ async fn run(req: Value) -> Result<Value, String> {
             let prove_ms = t.elapsed().as_millis();
             let post = p.post.clone().ok_or("the proof's notes do not decrypt to the multisig's account")?;
             let fee_post = p.fee_post.clone().ok_or("the fee account's new note does not decrypt")?;
-            let hash = send(&c, p.signed(&[])).await?;
+            let hash = send(&c, p.signed(&[0; 32], &[])).await?;
             let mut out = json!({"hash": hash, "post": hexb(&post), "feePost": hexb(&fee_post), "account": id_hex(&a),
-                      "root": root, "fee": amount_fee.to_string(), "proveMs": prove_ms, "collected": collected});
+                      "root": root, "fee": p.fee.to_string(), "proveMs": prove_ms, "collected": collected});
             if let Some(n) = inbound_next {
                 out["inboundNext"] = json!(n.to_string());
             }
@@ -390,15 +409,15 @@ async fn run(req: Value) -> Result<Value, String> {
         }
         "fund" => {
             let pre = pre.ok_or("fund needs the multisig's current note")?;
-            let payer = AccountId::from(&PublicKey::try_new(h32(&req, "payerKey")?).map_err(|e| format!("payerKey: {e:?}"))?);
+            let payer = AccountId::new(h32(&req, "payer")?);
             let st = states(&c, &[payer, inbox]).await?;
             let p = m.deposit_tx(payer, num(&req, "payerNonce")?, num(&req, "amount")?, Some(pre), Some(fee), st).map_err(proved)?;
-            let mut out = unsigned(&p);
+            let mut out = unsigned(&p, &zone(&c).await?, &req)?;
             out["post"] = json!(hexb(p.post.as_ref().ok_or("the deposit's notes do not decrypt to the multisig's account")?));
             out["feePost"] = json!(hexb(p.fee_post.as_ref().ok_or("the fee account's new note does not decrypt")?));
             out["account"] = json!(id_hex(&a));
             out["root"] = json!(root);
-            out["fee"] = json!(amount_fee.to_string());
+            out["fee"] = json!(p.fee.to_string());
             out["proveMs"] = json!(t.elapsed().as_millis());
             Ok(out)
         }
@@ -423,7 +442,8 @@ async fn fee_sweep_proved(c: &SequencerClient, m: &Msig, next: &Msig, old_note: 
     -> Result<(Proven, String, u128, u128), String> {
     let (old_id, next_id) = (m.fee_account().expect("private"), next.fee_account().expect("private"));
     let amount = vault_balance(old_note);
-    let fee = reserve(c).await?;
+    let (exec, stor) = pricing(c).await?;
+    let fee = bound(exec, stor);
     if amount <= fee {
         return Err(format!("fee-too-low: the fee account holds {amount}, no more than the {fee} its sweep pays: \
                             top up the successor's fee account instead"));
@@ -436,7 +456,8 @@ async fn fee_sweep_proved(c: &SequencerClient, m: &Msig, next: &Msig, old_note: 
     let next_pre = next_note.map(|n| (n, ps.pop().unwrap()));
     let old = (old_note.clone(), ps.pop().unwrap());
     let st = states(c, &[fee_inbox()]).await?;
-    let p = next.fee_sweep_tx(m, old, amount, next_pre, fee, fee_inbox(), st).map_err(proved)?;
+    let p = next.clone().with_fee_pricing(exec, stor).fee_sweep_tx(m, old, amount, next_pre, fee, fee_inbox(), st).map_err(proved)?;
+    let fee = p.fee;
     Ok((p, root, amount, fee))
 }
 
@@ -447,7 +468,7 @@ async fn fee_sweep(req: &Value, n: &Value, c: &SequencerClient, m: &Msig, next: 
     let prove_ms = t.elapsed().as_millis();
     let fee_post = p.fee_post.clone().ok_or("the successor's fee note does not decrypt")?;
     let old_post = p.fee_note_of(m).ok_or("the old fee account's new note does not decrypt")?;
-    let hash = send(c, p.signed(&[])).await?;
+    let hash = send(c, p.signed(&[0; 32], &[])).await?;
     Ok(json!({"hash": hash, "feePost": hexb(&fee_post), "oldFeePost": hexb(&old_post),
               "feeAccount": id_hex(&next.fee_account().expect("private")), "swept": amount.to_string(),
               "root": root, "fee": fee.to_string(), "proveMs": prove_ms}))
@@ -487,7 +508,7 @@ async fn rotate(req: &Value, n: &Value, c: &SequencerClient, m: &Msig, next: &Ms
             let (p, _, amount, _) = fee_sweep_proved(c, m, next, &old_fee, None).await?;
             let fee_post = p.fee_post.clone().ok_or("the successor's fee note does not decrypt")?;
             let old_post = p.fee_note_of(m).ok_or("the old fee account's new note does not decrypt")?;
-            let hash = send(c, p.signed(&[])).await?;
+            let hash = send(c, p.signed(&[0; 32], &[])).await?;
             swept = json!({"hash": hash, "feePost": hexb(&fee_post), "oldFeePost": hexb(&old_post), "swept": amount.to_string(),
                            "included": false});
             if let Err(e) = included(c, next.fee_account().expect("private"), &fee_post).await {
@@ -501,15 +522,16 @@ async fn rotate(req: &Value, n: &Value, c: &SequencerClient, m: &Msig, next: &Ms
     let answer = async {
         let (mut ps, root) = proofs(c, &[(next.fee_account().expect("private"), &next_fee), (m.account(), &pre)]).await?;
         let pre = (pre.clone(), ps.pop().unwrap());
-        let amount = reserve(c).await?;
-        let fee = PrivateFee { note: next_fee.clone(), proof: ps.pop().unwrap(), amount, inbox: fee_inbox() };
+        let (exec, stor) = pricing(c).await?;
+        let fee = PrivateFee { note: next_fee.clone(), proof: ps.pop().unwrap(), amount: bound(exec, stor), inbox: fee_inbox() };
         let st = states(c, &[fee_inbox()]).await?;
-        let p = m.rotate_tx(next, op, pre, Some(fee), st).map_err(proved)?;
+        let p = m.clone().with_fee_pricing(exec, stor).rotate_tx(next, op, pre, Some(fee), st).map_err(proved)?;
+        let amount = p.fee;
         let prove_ms = t.elapsed().as_millis();
         let post = p.post.clone().ok_or("the old vault's retired note does not decrypt")?;
         let succ = p.note_of(next).ok_or("the successor's note does not decrypt")?;
         let fee_post = p.fee_post.clone().ok_or("the successor's fee note does not decrypt")?;
-        let hash = send(c, p.signed(&[])).await?;
+        let hash = send(c, p.signed(&[0; 32], &[])).await?;
         Ok::<Value, String>(json!({"hash": hash, "post": hexb(&post), "successorPost": hexb(&succ), "feePost": hexb(&fee_post),
                                    "account": id_hex(&m.account()), "successor": id_hex(&next.account()),
                                    "successorFeeAccount": id_hex(&next.fee_account().expect("private")),
@@ -549,9 +571,7 @@ async fn sweep(req: &Value, n: &Value, c: &SequencerClient, m: &Msig, next: &Msi
         let (found, next_pos) = deposits_from(c, m, from, MAX_COLLECT).await?;
         inbound_next = Some(next_pos);
         for pos in found {
-            let page = c.get_publications(pos, 1).await.map_err(|e| format!("getPublications: {e}"))?;
-            let body = page.into_iter().find(|(p, _)| *p == pos).and_then(|(_, p)| m.inbound(&p))
-                .ok_or(format!("no deposit to this vault at position {pos}"))?;
+            let body = deposit_at(c, m, pos).await?;
             let path = c.get_message_path(pos).await.map_err(|e| format!("getMessagePath: {e}"))?
                 .ok_or(format!("no path for position {pos}"))?;
             claims.push(m.claim(body, path));
@@ -570,17 +590,18 @@ async fn sweep(req: &Value, n: &Value, c: &SequencerClient, m: &Msig, next: &Msi
     let (mut ps, root) = proofs(c, &[(next_fee_id, &next_fee), (m.account(), &pre), (next_id, &next_pre)]).await?;
     let next_pre_p = (next_pre.clone(), ps.pop().unwrap());
     let pre_p = (pre.clone(), ps.pop().unwrap());
-    let amount = reserve(c).await?;
-    let fee = PrivateFee { note: next_fee, proof: ps.pop().unwrap(), amount, inbox: fee_inbox() };
+    let (exec, stor) = pricing(c).await?;
+    let fee = PrivateFee { note: next_fee, proof: ps.pop().unwrap(), amount: bound(exec, stor), inbox: fee_inbox() };
     let st = states(c, &[fee_inbox()]).await?;
     let t = Instant::now();
-    let p = m.sweep_tx_collecting(next, pre_p, next_pre_p, Some(fee), st, claims).map_err(proved)?;
+    let p = m.clone().with_fee_pricing(exec, stor).sweep_tx_collecting(next, pre_p, next_pre_p, Some(fee), st, claims).map_err(proved)?;
+    let amount = p.fee;
     let prove_ms = t.elapsed().as_millis();
     let post = p.post.clone().ok_or("the retired vault's note does not decrypt")?;
     let succ = p.note_of(next).ok_or("the successor's note does not decrypt")?;
     let fee_post = p.fee_post.clone().ok_or("the successor's fee note does not decrypt")?;
     let swept = vault_balance(&succ).saturating_sub(vault_balance(&next_pre));
-    let hash = send(c, p.signed(&[])).await?;
+    let hash = send(c, p.signed(&[0; 32], &[])).await?;
     let mut out = json!({"hash": hash, "post": hexb(&post), "successorPost": hexb(&succ), "feePost": hexb(&fee_post),
                          "account": id_hex(&m.account()), "successor": id_hex(&next_id), "swept": swept.to_string(),
                          "collected": collected, "root": root, "fee": amount.to_string(), "proveMs": prove_ms});
@@ -624,10 +645,10 @@ async fn scan(req: &Value, c: &SequencerClient, m: &Msig) -> Result<Value, Strin
     let mut at = 0u64;
     'stream: loop {
         let page = c.get_publications(at, 256).await.map_err(|e| format!("getPublications: {e}"))?;
-        let Some((last, _)) = page.last() else { break };
+        let Some((last, _)) = page.publications.last() else { break };
         let end = last + 1;
-        for (pos, p) in &page {
-            if m.inbound(p).is_some() && !m.deposit_nullifier(p, *pos).is_some_and(|n| spent.contains(&n)) {
+        for (pos, p) in &page.publications {
+            if m.inbound(p, &page.recovery_bindings).is_some() && !m.deposit_nullifier(p, *pos).is_some_and(|n| spent.contains(&n)) {
                 inbound_next = Some(*pos);
                 break 'stream;
             }
@@ -658,10 +679,10 @@ async fn deposits_from(c: &SequencerClient, m: &Msig, from: u64, max: usize) -> 
     let mut found = vec![];
     loop {
         let page = c.get_publications(at, 256).await.map_err(|e| format!("getPublications: {e}"))?;
-        let Some((last, _)) = page.last() else { return Ok((found, at)) };
+        let Some((last, _)) = page.publications.last() else { return Ok((found, at)) };
         let end = last + 1;
-        for (pos, p) in &page {
-            if m.inbound(p).is_some() {
+        for (pos, p) in &page.publications {
+            if m.inbound(p, &page.recovery_bindings).is_some() {
                 found.push(*pos);
                 if found.len() == max {
                     return Ok((found, pos + 1));
@@ -682,10 +703,10 @@ async fn inbound(req: &Value, c: &SequencerClient, m: &Msig) -> Result<Value, St
     let mut deposits = vec![];
     loop {
         let page = c.get_publications(at, PAGE as _).await.map_err(|e| format!("getPublications: {e}"))?;
-        let Some((last, _)) = page.last() else { break };
+        let Some((last, _)) = page.publications.last() else { break };
         let next = last + 1;
-        for (pos, p) in &page {
-            if let Some(body) = m.inbound(p) {
+        for (pos, p) in &page.publications {
+            if let Some(body) = m.inbound(p, &page.recovery_bindings) {
                 let amount = match borsh::from_slice::<lee_core::native_token::Message>(&body.message) {
                     Ok(lee_core::native_token::Message::Credit(a)) => a.to_string(),
                     _ => "0".into(),
@@ -698,24 +719,48 @@ async fn inbound(req: &Value, c: &SequencerClient, m: &Msig) -> Result<Value, St
     Ok(json!({"deposits": deposits, "next": at.to_string()}))
 }
 
-/// A proved deposit or top-up, signed by its payer elsewhere, sent. Every signature is checked
-/// against the message first.
+/// A proved deposit or top-up, signed by its payer elsewhere, sent. LEZ v0.4.1: a witness is
+/// `{authData, next}`, the payer's authentication data (its BIP-340 signature and the key it signs
+/// with, after its initial key at nonce 0) and the key state it rotates to; every signature is
+/// checked against the message the zone binds it to first.
 async fn send_signed(req: &Value) -> Result<Value, String> {
     let c = client(req)?;
-    let msg: PpMessage = borsh::from_slice(&bytes(req, "message")?.ok_or("missing message")?).map_err(|e| format!("message: {e}"))?;
+    let message: PpMessage = borsh::from_slice(&bytes(req, "message")?.ok_or("missing message")?).map_err(|e| format!("message: {e}"))?;
     let proof: Proof = borsh::from_slice(&bytes(req, "proof")?.ok_or("missing proof")?).map_err(|e| format!("proof: {e}"))?;
-    let mut sigs = Vec::new();
+    let mut entries = Vec::new();
     for w in req.get("witnesses").and_then(Value::as_array).ok_or("missing witnesses")? {
-        let sig = bytes(w, "signature")?.ok_or("missing signature")?;
-        let value: [u8; 64] = sig.try_into().map_err(|_| "a signature is 64 bytes".to_string())?;
-        let pk = PublicKey::try_new(h32(w, "publicKey")?).map_err(|e| format!("publicKey: {e:?}"))?;
-        sigs.push((Signature { value }, pk));
+        let auth_data = bytes(w, "authData")?.ok_or("missing authData")?;
+        let next = key_state(w, "next")?;
+        entries.push(WitnessEntry { auth_data, next });
     }
-    let ws = PpWitnessSet::from_raw_parts(sigs, proof);
-    if !ws.signatures_are_valid_for(&msg) {
-        return Err("bad-signature: a witness does not sign this message".into());
+    let p = Proven { message, proof, post: None, fee_post: None, actions: vec![], fee: 0, cycles: 0, bytes: 0 };
+    let tx = p.with_signatures(&zone(&c).await?, entries)?;
+    Ok(json!({"hash": send(&c, tx).await?}))
+}
+
+/// A signing key state, as LEZ prints it: the hex of its 33-byte borsh encoding (a key type, then
+/// its commitment).
+fn key_state(v: &Value, k: &str) -> Result<SigningKeyState, String> {
+    let b = bytes(v, k)?.ok_or(format!("missing {k}"))?;
+    if b.len() != 33 {
+        return Err(format!("{k} is not a 33-byte signing key state"));
     }
-    Ok(json!({"hash": send(&c, PrivacyPreservingTransaction::new(msg, ws)).await?}))
+    borsh::from_slice(&b).map_err(|e| format!("{k}: {e}"))
+}
+
+/// The zone every signature is bound to (LEZ v0.4.1, `getZoneId`).
+async fn zone(c: &SequencerClient) -> Result<[u8; 32], String> {
+    Ok(c.get_zone_id().await.map_err(|e| format!("getZoneId: {e}"))?.0)
+}
+
+/// The deposit to the vault published at `pos`: its body, read with the page's recovery bindings.
+async fn deposit_at(c: &SequencerClient, m: &Msig, pos: u64) -> Result<lee_core::program::MessageBody, String> {
+    let page = c.get_publications(pos, 1).await.map_err(|e| format!("getPublications: {e}"))?;
+    page.publications
+        .iter()
+        .find(|(p, _)| *p == pos)
+        .and_then(|(_, p)| m.inbound(p, &page.recovery_bindings))
+        .ok_or(format!("no deposit to this vault at position {pos}"))
 }
 
 /// Run one request; never panics on input: a bad request or a refusal is {"error","detail"}.
@@ -735,4 +780,4 @@ const REFUSALS: &[&str] = &["below-threshold", "stale-epoch", "nonce-spent", "ba
     "not-initialised", "needs-queue", "too-early", "expired", "invalid-config", "proposer-did-not-sign", "over-limit",
     "duplicate-signer", "not-a-member", "missing-role", "executor-required", "action-not-allowed", "wrong-rows",
     "wrong-caller", "wrong-program", "stale-note", "retired", "rotation-unsupported", "nothing-to-sweep", "fee-too-low",
-    "not-retired", "wrong-successor"];
+    "not-retired", "wrong-successor", "fee-over-bound"];

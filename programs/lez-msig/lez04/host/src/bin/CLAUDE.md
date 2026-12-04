@@ -1,6 +1,6 @@
 # lez04/host/src/bin/
 
-`msig_vectors04.rs`: ground truth for muster's Nim port of LEZ v0.4.0-rc3 public transactions (`module/src/lez/tx.nim` `LezMessage4`), from LEZ's own crates; its output is `module/tests/vectors/lez-msig/v04.json`.
+`msig_vectors04.rs`: ground truth for muster's Nim port of LEZ v0.4.1 public transactions (`module/src/lez/tx.nim` `LezMessage4`, `module/src/lez/keys04.nim`), from LEZ's own crates: a public account's key schedule, both messages, the value each signer signs in a zone, LEZ's witness entries; its output is `module/tests/vectors/lez-msig/v04.json`.
 
 `msig_rotation_vectors04.rs`: ground truth for Muster's port of D19's bytes (a `Rotate` proposal, its
 id and approval, the Execute and Sweep envelopes, the retired record, the handover), from fixed inputs

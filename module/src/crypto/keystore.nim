@@ -31,6 +31,8 @@ import ../frost/chilldkg            # FROST (Phase D, S7): the ceremony + signin
 import ../frost/keystore_ops
 import ../dcbor/dcbor               # foundingKey's record (exo-7b3)
 import ../hashing/hash_input
+import stint
+import ../lez/keys04             # LEZ v0.4.1's per-nonce public-account keys (exo-0d3)
 
 type
   KeystoreError* = object of CatchableError
@@ -154,6 +156,15 @@ method lezMemberKey*(ks: Keystore, label: string): seq[byte] {.base.} =
 method lezMemberSign*(ks: Keystore, label: string, msgHash: array[32, byte]): seq[byte] {.base.} =
   ## A BIP-340 signature by the member key named `label`.
   raise newException(KeystoreError, "Keystore.lezMemberSign is abstract")
+# LEZ v0.4.1 (exo-0d3): a public account's key rotates with every transaction, derived from the
+# account's secret and its nonce (lez/keys04.nim). The member key's own secret is that root, so the
+# member's v0.4.1 account is accountId04 of lezMemberKeyState04(label, 0); its secret never leaves.
+method lezMemberKeyState04*(ks: Keystore, label: string, nonce: UInt128): seq[byte] {.base.} =
+  ## The 33-byte key state of the member account `label` at `nonce` (at 0: its initial key).
+  raise newException(KeystoreError, "Keystore.lezMemberKeyState04 is abstract")
+method lezMemberAuth04*(ks: Keystore, label: string, nonce: UInt128, signed: array[32, byte]): seq[byte] {.base.} =
+  ## The member account's witness authentication data at `nonce` over `signed`.
+  raise newException(KeystoreError, "Keystore.lezMemberAuth04 is abstract")
 
 proc childSecret(secret: array[32, byte], domain, label: string): array[32, byte] =
   ## HMAC-SHA256(secret, domain 0x00 label 0x00 counter), taking the first counter that
@@ -369,6 +380,10 @@ method lezMemberKey*(fk: FileKeystore, label: string): seq[byte] =
   btckeys.xonlyPubKey(lezChildSecret(fk.secret, label))
 method lezMemberSign*(fk: FileKeystore, label: string, msgHash: array[32, byte]): seq[byte] =
   btckeys.schnorrSign(lezChildSecret(fk.secret, label), msgHash, newSeq[byte](32))
+method lezMemberKeyState04*(fk: FileKeystore, label: string, nonce: UInt128): seq[byte] =
+  keyStateAt04(lezChildSecret(fk.secret, label), nonce)
+method lezMemberAuth04*(fk: FileKeystore, label: string, nonce: UInt128, signed: array[32, byte]): seq[byte] =
+  authData04(lezChildSecret(fk.secret, label), nonce, signed)
 method frostHostPubkey*(fk: FileKeystore, label: string): seq[byte] =
   frostOp: hostpubkeyGen(frostHostSecret(fk.secret, label))
 method frostHostSign*(fk: FileKeystore, label: string, digest: array[32, byte]): seq[byte] =
@@ -453,6 +468,10 @@ method lezMemberKey*(ik: InMemoryKeystore, label: string): seq[byte] =
   btckeys.xonlyPubKey(lezChildSecret(ik.secret, label))
 method lezMemberSign*(ik: InMemoryKeystore, label: string, msgHash: array[32, byte]): seq[byte] =
   btckeys.schnorrSign(lezChildSecret(ik.secret, label), msgHash, newSeq[byte](32))
+method lezMemberKeyState04*(ik: InMemoryKeystore, label: string, nonce: UInt128): seq[byte] =
+  keyStateAt04(lezChildSecret(ik.secret, label), nonce)
+method lezMemberAuth04*(ik: InMemoryKeystore, label: string, nonce: UInt128, signed: array[32, byte]): seq[byte] =
+  authData04(lezChildSecret(ik.secret, label), nonce, signed)
 method frostHostPubkey*(ik: InMemoryKeystore, label: string): seq[byte] =
   frostOp: hostpubkeyGen(frostHostSecret(ik.secret, label))
 method frostHostSign*(ik: InMemoryKeystore, label: string, digest: array[32, byte]): seq[byte] =

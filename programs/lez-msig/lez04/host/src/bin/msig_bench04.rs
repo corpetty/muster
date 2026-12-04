@@ -19,7 +19,7 @@ use std::io::Read;
 use std::time::Instant;
 
 use key_protocol::key_management::group_key_holder::GroupKeyHolder;
-use lee::{PrivateKey, PublicKey, V03State};
+use lee::{signature::{public_account_id, PublicAccountSecret}, GenesisBuilder, V03State};
 use lee_core::{
     account::{Account, AccountId, Actor, ActorState},
     Commitment, MembershipProof,
@@ -61,11 +61,11 @@ impl Run {
     fn states(&self, ids: &[AccountId]) -> HashMap<Actor, ActorState> {
         ids.iter().map(|id| (Actor::native_balance(*id), native_state(&self.state.get_account_by_id(*id)))).collect()
     }
-    fn row(&mut self, m: usize, step: &str, keys: &[&PrivateKey], f: impl FnOnce(&Self) -> Result<Proven, lee::error::LeeError>) {
+    fn row(&mut self, m: usize, step: &str, keys: &[&PublicAccountSecret], f: impl FnOnce(&Self) -> Result<Proven, lee::error::LeeError>) {
         let t = Instant::now();
         let p = f(self).unwrap_or_else(|e| panic!("{step}: {e:?}"));
         let secs = t.elapsed().as_secs_f64();
-        let tx = p.signed(keys);
+        let tx = p.signed_by(&self.state.zone(), keys);
         let size = borsh::to_vec(&tx).unwrap().len();
         self.block += 1;
         let ok = self.state.transition_from_privacy_preserving_transaction(&tx, self.block, self.block * 1000).is_ok();
@@ -83,16 +83,18 @@ fn run(m: usize) {
     let group = GroupKeyHolder::new();
     let ms = Msig::private(AccountId::new([0xa4; 32]), &program().id(), random32(), &group);
     let s: Vec<Signer> = (0..n).map(|_| Signer::random()).collect();
-    let depositor = PrivateKey::try_new(random32()).unwrap();
-    let dep = AccountId::from(&PublicKey::new_from_private_key(&depositor));
-    let state = V03State::new()
-        .with_named_programs([(ms.program, program())])
-        .with_public_account_balances([(AccountId::new(INBOX), 1), (AccountId::new(PAYEE), 1), (dep, 1_000_000)]);
+    let depositor = PublicAccountSecret::new(random32());
+    let dep = public_account_id(&depositor);
+    // test-utils (V03State's own seeding) refuses a release build; the genesis builder does not
+    let state = GenesisBuilder::new()
+        .with_programs_at([(ms.program, program(), false)])
+        .with_public_accounts([(AccountId::new(INBOX), 1), (AccountId::new(PAYEE), 1), (dep, 1_000_000)].map(|(id, b)| (id, Account::funded(b))))
+        .build();
     let mut r = Run { state, m: ms, note: None, fee_note: None, block: 0 };
     let (inbox, payee) = (AccountId::new(INBOX), AccountId::new(PAYEE));
 
     r.row(m, "top-up of the fee account (public → private)", &[&depositor], |r| {
-        r.m.top_up_fee_tx(dep, 0, 10_000, None, FEE, inbox, r.states(&[dep, inbox]))
+        r.m.top_up_fee_tx(dep, 0, 10_000, None, r.states(&[dep, inbox]))
     });
     let config = Config {
         members: s.iter().map(|x| Member { key: x.key(), roles: role::ALL, weight: 1 }).collect(),
@@ -133,9 +135,9 @@ fn main() {
     }
     let ms: Vec<usize> = std::env::args().skip(1).filter_map(|a| a.parse().ok()).collect();
     let ms = if ms.is_empty() { vec![1, 3, 5, 10] } else { ms };
-    println!("# lez-msig private posture on LEZ v0.4.0-rc3 (real proving)");
+    println!("# lez-msig private posture on LEZ v0.4.1 (real proving)");
     println!(
-        "host: {} cores; risc0-zkvm 3.0.5; prover: {}",
+        "host: {} cores; risc0-zkvm 3.1.0; prover: {}",
         std::thread::available_parallelism().map(|n| n.get()).unwrap_or(0),
         std::env::var("RISC0_PROVER").unwrap_or_else(|_| "default (local CPU)".into())
     );

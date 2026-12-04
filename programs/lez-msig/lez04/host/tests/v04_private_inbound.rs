@@ -10,12 +10,14 @@
 use std::collections::{BTreeMap, HashMap};
 
 use key_protocol::key_management::group_key_holder::GroupKeyHolder;
-use lee::{PrivateKey, PublicKey, PublicTransaction, V03State};
+use lee::{PublicTransaction, V03State};
 use lee_core::{
     account::{Account, AccountId, Actor, Nonce},
     native_token::Message as NativeMessage,
     Commitment, MembershipProof,
 };
+#[allow(unused_imports)]
+use lee::test_utils::{privacy_witness_for, signed_by, witness_for, TestSigner};
 use msig_core::sign::Signer;
 use msig_core::*;
 use msig_host04::{native_state, program, vault_balance, Extras, Msig, PrivateFee, Proven};
@@ -48,9 +50,9 @@ impl Room {
     fn states(&self, ids: &[AccountId]) -> HashMap<Actor, lee_core::account::ActorState> {
         ids.iter().map(|id| (Actor::native_balance(*id), native_state(&self.state.get_account_by_id(*id)))).collect()
     }
-    fn land(&mut self, p: Proven, keys: &[&PrivateKey]) {
+    fn land(&mut self, p: Proven, keys: &[&TestSigner]) {
         self.block += 1;
-        self.state.transition_from_privacy_preserving_transaction(&p.signed(keys), self.block, self.block * 1000).expect("accepted");
+        self.state.transition_from_privacy_preserving_transaction(&signed(&p, keys), self.block, self.block * 1000).expect("accepted");
         if p.post.is_some() {
             self.note = p.post;
         }
@@ -64,31 +66,31 @@ impl Room {
 }
 
 /// An outsider's public transfer of `amount` to `to`.
-fn outsider_pays(state: &mut V03State, key: &PrivateKey, nonce: u128, to: AccountId, amount: u128, block: u64)
+fn outsider_pays(state: &mut V03State, key: &TestSigner, nonce: u128, to: AccountId, amount: u128, block: u64)
     -> Result<(), lee::error::LeeError> {
-    let from = AccountId::from(&PublicKey::new_from_private_key(key));
+    let from = key.account_id();
     let root = Actor::native_balance(from);
-    let msg = lee::public_transaction::Message::try_new(root, vec![root], BTreeMap::from([(from, Nonce(nonce))]),
+    let msg = lee::public_transaction::Message::try_new(root, signed_by(vec![root], [from]), BTreeMap::from([(from, Nonce(nonce))]),
                                                        NativeMessage::Transfer { to, amount }).unwrap();
-    let tx = PublicTransaction::new(msg.clone(), lee::public_transaction::WitnessSet::for_message(&msg, &[key]));
+    let tx = PublicTransaction::new(msg.clone(), witness_for(&msg, &[key]));
     state.transition_from_public_transaction(&tx, block, block * 1000).map(|_| ())
 }
 
 /// A private multisig of 3, 2 to pay, its fee account topped up; `bound` registers the vault's
 /// recovery binding at Create.
-fn setup(bound: bool) -> (Room, PrivateKey) {
+fn setup(bound: bool) -> (Room, TestSigner) {
     std::env::set_var("RISC0_DEV_MODE", "1");
     let m = Msig::private(AccountId::new([0xa4; 32]), &program().id(), rand::random(), &GroupKeyHolder::new());
     let s: Vec<Signer> = (0..3).map(|_| Signer::random()).collect();
-    let member = PrivateKey::try_new([7; 32]).unwrap();
-    let outsider = PrivateKey::try_new([9; 32]).unwrap();
-    let ids = [&member, &outsider].map(|k| AccountId::from(&PublicKey::new_from_private_key(k)));
+    let member = TestSigner::new(7);
+    let outsider = TestSigner::new(9);
+    let ids = [&member, &outsider].map(|k| k.account_id());
     let inbox = AccountId::new(INBOX);
     let state = V03State::new()
-        .with_named_programs([(m.program, program())])
+        .with_programs_at([(m.program, program(), false)])
         .with_public_account_balances([(inbox, 1), (AccountId::new(PAYEE), 1), (ids[0], 100_000), (ids[1], 100_000)]);
     let mut r = Room { state, m, s, note: None, fee_note: Account::default(), block: 0 };
-    let p = r.m.top_up_fee_tx(ids[0], 0, 1_000, None, FEE, inbox, r.states(&[ids[0], inbox])).unwrap();
+    let p = r.m.top_up_fee_tx(ids[0], 0, 1_000, None, r.states(&[ids[0], inbox])).unwrap();
     r.land(p, &[&member]);
     let config = Config {
         members: r.s.iter().map(|x| Member { key: x.key(), roles: role::ALL, weight: 1 }).collect(),
@@ -110,7 +112,7 @@ fn an_outsider_pays_the_vault_and_the_group_collects_it_once() {
     outsider_pays(&mut r.state, &outsider, 0, r.m.account(), 3_000, r.block).expect("the outsider's public payment lands");
 
     // the group finds it with its keys
-    let found: Vec<_> = r.state.publications_from(0).filter_map(|(pos, p)| r.m.inbound(&p).map(|b| (pos, b))).collect();
+    let found: Vec<_> = r.state.publications_from(0).filter_map(|(pos, p)| r.m.inbound_with(&p, r.state.recovery_binding(r.m.account())).map(|b| (pos, b))).collect();
     assert_eq!(found.len(), 1, "one deposit for the vault");
     let (pos, body) = found[0].clone();
     let claim = r.m.claim(body.clone(), r.state.get_proof_for_position(pos).expect("its leaf"));
@@ -121,7 +123,7 @@ fn an_outsider_pays_the_vault_and_the_group_collects_it_once() {
     assert!(!r.state.is_spent(&spent), "not collected yet");
     let extras = Extras { claims: vec![claim], ..Default::default() };
     let p = r.m.private_tx_with(r.pay(0, 1_000), r.pre(), Some(r.fee()), r.states(&[payee, inbox]), extras).expect("proves");
-    let tx = p.signed(&[]);
+    let tx = p.signed(&[0; 32], &[]);
     assert!(tx.message().execution.private_actions.iter().any(|a| a.nullifier == spent),
             "the transaction names the deposit's nullifier, as anyone reading blocks sees");
     r.land(p, &[]);
@@ -135,7 +137,7 @@ fn an_outsider_pays_the_vault_and_the_group_collects_it_once() {
                                 Extras { claims: vec![again], ..Default::default() });
     let refused = match p {
         Err(_) => true,
-        Ok(p) => r.state.transition_from_privacy_preserving_transaction(&p.signed(&[]), r.block + 1, (r.block + 1) * 1000).is_err(),
+        Ok(p) => r.state.transition_from_privacy_preserving_transaction(&p.signed(&[0; 32], &[]), r.block + 1, (r.block + 1) * 1000).is_err(),
     };
     assert!(refused, "a deposit is collected once");
 }
@@ -146,4 +148,11 @@ fn an_unbound_vault_cannot_be_paid_publicly() {
     r.block += 1;
     let e = format!("{:?}", outsider_pays(&mut r.state, &outsider, 0, r.m.account(), 3_000, r.block).err().expect("refused"));
     assert!(e.contains("UnboundAsyncDestination"), "got: {e}");
+}
+
+/// A proven private transaction signed by its public signers (LEZ v0.4.1: each signs the message
+/// bound to the zone, here LEE's default, and to every signer's next key).
+#[allow(dead_code)]
+fn signed(p: &Proven, keys: &[&TestSigner]) -> lee::PrivacyPreservingTransaction {
+    lee::PrivacyPreservingTransaction::new(p.message.clone(), privacy_witness_for(&p.message, p.proof.clone(), keys))
 }

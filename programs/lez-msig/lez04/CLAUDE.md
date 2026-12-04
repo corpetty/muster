@@ -5,30 +5,30 @@ LEZ v0.3 and v0.4 cannot share one dependency graph. The rules are the same `../
 (`msig_core`), unchanged; only the adapter moves.
 
 - `v04/`: `msig_v04`, the wire types and the account derivation (a private PDA has no identifier).
-- `methods/`: embeds the deployed guest (`artifacts/msig.bin`) and its image id.
+- `methods/`: embeds the guest (`artifacts/msig.bin`) and its image id.
 - `host/`: `msig_host04`, transactions for both postures, the executor (`exec.rs`) and the tests on
-  LEE's own state (`V03State`, the type kept its name at v0.4.0-rc3).
-- `module/`: `lez_msig_v04_module` 0.2.1 (lez_msig_module for LEZ v0.4, named apart so a host holds both), the executor as a Logos module (exo-cc7). This directory is its
+  LEE's own state (`V03State`, the type kept its name at v0.4.1).
+- `module/`: `lez_msig_v04_module` 0.3.0 (lez_msig_module for LEZ v0.4, named apart so a host holds both), the executor as a Logos module (exo-cc7). This directory is its
   module package: `metadata.json`, `lez_msig_v04_module.lidl` (v0.3's contract plus `topup` and the fee
   account's notes), `generated/` (`tools/regen.sh`), `flake.nix` (`nix build .#lgx-portable`), which
   stages `../core` inside its source since the builder compiles only this directory.
 - `idl/lez_msig.json`: the IDL, `spel generate-idl` over `../core` with the types named in `spel.toml`
   (msig_core stays free of SPEL); `tools/idl.sh` regenerates it, `--check` is CI's (exo-7610, README "IDL").
-- `artifacts/msig.bin`: the deployed v0.4 guest (the devnet's program, image id checked), embedded by
-  `methods/build.rs`; `MSIG_BUILD_GUEST=1` rebuilds it.
-- `artifacts/msig-next.bin`: the next guest, NOT deployed: the current core and adapter, with D19's
-  in-program rotation (exo-3dc). A new image, so a new program id. Tests of rotation run it
-  (`next_program()`, `Msig::with_guest`); the devnet keeps the deployed one until it is redeployed.
-  The executor (`host/src/exec.rs`, so `msig_exec04` and the module) embeds BOTH guests and proves each
-  request with the one whose image the program's loader header on the zone names (`wrong-program`
-  otherwise), so one prover serves multisigs on either program; only the next one takes `feeSweep`,
-  `rotate` and `sweep` (`rotation-unsupported` otherwise; docs/design/lez-msig.md D20).
+- `artifacts/msig.bin`: the ONE v0.4 guest (D20 since LEZ v0.4.1): the current core and adapter, D19's
+  in-program rotation included (exo-3dc), image id
+  `c0ee6351f3d53513a6ee5d31a1a4184e7ab6e06132df5b2bed752c06e11b888f`, embedded by `methods/build.rs`;
+  `MSIG_BUILD_GUEST=1` rebuilds it. Not deployed outside local zones yet. The rc3 line's two guests
+  (the devnet's deployed program, which predated rotation, and `msig-next.bin`) are gone: both had to
+  be rebuilt, and the devnet that ran the first was reset. The executor (`host/src/exec.rs`, so
+  `msig_exec04` and the module) proves only for this image; a program whose loader header on the zone
+  names another is `wrong-program`, and `derive` answers `rotates: false` for it.
 
-Pins: LEZ `v0.4.0-rc3`. Both `Cargo.lock` files are seeded from LEZ rc3's own lockfile, because
-risc0-zkvm 3.0.5 is yanked and a fresh resolve picks 3.1.0, which does not build with LEZ.
+Pins: LEZ `v0.4.1`. Both `Cargo.lock` files are seeded from LEZ v0.4.1's own lockfile, so risc0
+resolves to what LEZ locks (risc0-zkvm 3.1.0, risc0-build 3.0.7, risc0-binfmt 3.0.6); a fresh resolve
+can pick versions LEZ does not build with (labbook `docs/labbook/lez-v04-port.md`, traps 1 and 21).
 Build: `cargo test -p msig_host04` (the guest comes from `artifacts/`; `MSIG_BUILD_GUEST=1` rebuilds it with
-rzup's toolchain). The private posture runs on LEE's state, on a local zone and on the devnet with real
-proofs (exo-05f): fee-account top-up, Create, deposit, payment, every fee in the proof from the group's
+rzup's toolchain). The private posture runs on LEE's state and on a local v0.4.1 zone; on the 0.4.0-rc3
+devnet it ran with real proofs (exo-05f): fee-account top-up, Create, deposit, payment, every fee in the proof from the group's
 fee account (D17), proved undisclosed (D18). Muster drives it through `msig_exec04`
 (`lez_msig_private_e2e`), and through the real UI on the devnet (`scripts/lez-msig-private-self-test.sh`). A
 private payee (sealed, claimed by it alone) and a private Call run on LEE's state. A private payee from the

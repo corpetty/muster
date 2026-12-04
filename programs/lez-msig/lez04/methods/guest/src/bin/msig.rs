@@ -83,6 +83,7 @@ fn handle(input: &ReceiveInput) -> Response {
                 to: Actor::new(AccountId::new(t.account), AccountId::new(target)),
                 message: data,
                 pda_seeds: [seed(&ins.create_key)].into(),
+                grants: Default::default(),
             });
         }
     }
@@ -101,7 +102,7 @@ fn handle(input: &ReceiveInput) -> Response {
 /// this account's own witness (a private PDA) or derives it (a public one).
 fn adopt(input: &ReceiveInput) -> Response {
     assert!(
-        input.is_authorized,
+        input.is_authorized(),
         "bad-handover: only a predecessor granting this multisig's seed hands it over"
     );
     let h: Handover = borsh::from_slice(&input.message).unwrap_or_else(|_| refuse(MsigError::Decode));

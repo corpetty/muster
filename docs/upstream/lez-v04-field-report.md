@@ -332,6 +332,48 @@ Muster's LEZ wallet moved to lez_core 0.8.0, the release Basecamp 0.4.0's catalo
 - **A fresh public account is paid by its initial key alone.** `--to` and `--to-initial-key` conflict: the key names the account. v0.4.0-rc3's CLI took `--to-pk`. The rename is worth a line in the release notes, as is `account import public --private-key` → `--secret`.
 - **v0.4.1 needs r0vm 3.1.0.** v0.4.0-rc3 and v0.3 need 3.0.5, so a machine that runs both keeps two r0vm installs side by side. A mismatch fails genesis with "Your installation of the r0vm server is not compatible".
 
+### 12. lez-msig on LEZ v0.4.1, from the program's side [measured, 2026-12-04]
+
+lez-msig's v0.4 line moved from v0.4.0-rc3 to v0.4.1: the same rules, a rebuilt guest, the host and
+Muster's own port of the public transaction. Everything below ran on a local v0.4.1 zone
+(`localnet.sh`, dev-mode receipts) and on LEE's own state. What we hit:
+
+- **A first top-up of a private account cannot pay its own fee** [measured]. The sequencer refuses
+  "private transaction has a public part that can fail but no fee fallback". A private fee account
+  funded from a public account pays nothing until it has a note that covers the fee alone, so its
+  first credit cannot pay that transaction's fee from inside the proof, which rc3 allowed. We have the
+  depositor declare and pay the fee publicly (5,901,714 at ceilings 9/9).
+  - **Ask:** a line in the program-author docs on when a fee fallback is required, and that a payer
+    with no pre-state can never give one; or let a public-debit-into-the-payer transaction pay from
+    the credit, since its public part is the payer's own funding.
+- **Private fees are priced by size, and nothing tells a client the size** [measured]. Each private
+  step came to about 5.75M at 9/9 (Create 5,749,713, deposit 5,754,474, payment 5,751,801): 3–7 KB
+  past the fixed `PROOF_BYTES`. A client has to build the transaction unproven, attach a fake proof
+  and fake witnesses at full size, and call `charged_bytes`, as the wallet does. We do the same in
+  Rust; a client in another language has to reproduce borsh lengths exactly.
+  - **Ask:** an estimate method on the sequencer (a fee for a given unproven message), or a
+    published formula for the charged size of a privacy-preserving transaction.
+- **The publication chooser is called with no bodies** [measured]. `execute_and_prove`'s
+  `choose_publications` runs even when no durable async message exists, and a chooser that refuses
+  whatever it is given (as ours did, since the multisig publishes only to named payees) fails the
+  whole proof. `test_utils::no_seal` gets it right; a doc line on the parameter would have saved an
+  hour.
+- **Grants became explicit** [from source, measured]. A seed grant now reaches only the account it
+  derives (a target lends it on only by `with_grants` / `with_lent_grant`). That narrows what a
+  multisig's `Call` hands a target (our D16), and every program that relied on a call tree inheriting
+  authority changes behaviour silently.
+  - **Ask:** a release-notes entry for program authors.
+- **Public keys rotate per nonce** [from source, measured]. A signer's account is the hash of its
+  nonce-0 key state, signatures bind the zone and every signer's next key, and a keystore must hold a
+  secret, not a key. A client cannot sign until it knows the zone (`getZoneId`, new) and its own
+  next key; a prover that hands a hash back to a remote signer has to be told the signer's next key
+  first. Muster's port matched LEZ's bytes first time from `transaction_message.rs` and
+  `signing_keys.rs`, held to vectors from your crates.
+  - **Ask:** keep `getZoneId` stable, and say in the docs that a zone without it is pre-v0.4.1, which
+    is how Muster tells an rc3 zone apart.
+- **Fees we measured, public posture, base fee 8** [measured]: Create 843,584; a refusal below
+  threshold the whole 4M limit, 32,006,992; a 2-of-3 payment 4,645,848. Within 1% of rc3.
+
 ## Reproduce
 
 - **The cycle table:** in `programs/lez-msig/lez04`, run

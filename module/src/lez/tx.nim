@@ -284,7 +284,7 @@ proc nativeTransfer*(amount: UInt128): seq[byte] =
 
 proc nativeTransfer04*(to: seq[byte], amount: UInt128): seq[byte] =
   ## LEZ v0.4's native token message: borsh Transfer { to: AccountId, amount: u128 } (variant 0;
-  ## lee_core::native_token::Message at v0.4.0-rc3). Sent to the payer's native balance; a payee
+  ## lee_core::native_token::Message at v0.4.0-rc3 and v0.4.1). Sent to the payer's native balance; a payee
   ## the transaction leaves undeclared is credited by an async message (a bound private address's
   ## published in the clear, exo-05f).
   need32(to, "a payee")
@@ -431,19 +431,30 @@ proc decodeLeeTxPublic*(b: seq[byte]): tuple[m: LezMessage3, witnesses: seq[LezW
   if p != b.len: raise newException(LeeTxDecodeError, "trailing bytes after the transaction")
   (m, ws)
 
-# ── LEZ v0.4.0-rc3: transactional actors (roadmap M3, exo-0d3.9) ─────────────────
-# Read from lee/state_machine/src/transaction_message.rs and public_transaction/{message,
-# transaction}.rs at v0.4.0-rc3, and held to tests/vectors/lez-msig/v04.json, which LEZ's own
-# crates generated (programs/lez-msig/lez04/host/src/bin/msig_vectors04.rs).
+# ── LEZ v0.4.1: transactional actors (roadmap M3, exo-0d3.9) ─────────────────────
+# Read from lee/state_machine/src/transaction_message.rs, public_transaction/{message,
+# witness_set,transaction}.rs and lee_core's execution_state.rs at v0.4.1, and held to
+# tests/vectors/lez-msig/v04.json, which LEZ's own crates generated
+# (programs/lez-msig/lez04/host/src/bin/msig_vectors04.rs).
 #   message      TransactionMessage<PublicExecution> {
-#                  public_context { actors: BTreeSet<Actor>, authorized_accounts: BTreeSet<AccountId>
-#                                   (the nonces' accounts: the signers), promotions: BTreeSet<u64> },
-#                  execution { root { to: Actor, message: Vec<u8> }, fee: Option<FeeDeclaration> },
-#                  nonces: BTreeMap<AccountId, u128>, admission_evidence: Vec<Evidence> }
-#                Actor = (account, program); sets and maps encode sorted by their bytes.
-#                Evidence: Key(x-only key) = 0, Pda { program, seed } = 1.
-#   hash         SHA-256("/LEE/v0.3/Message/Public/" padded ‖ borsh(message)), unchanged
-#   transaction  borsh { message, witness_set }, as on v0.3; LeeTransaction::Public = 0x00 ‖ it
+#                  public_context { actors: BTreeMap<Actor, Authority>, authorized_accounts:
+#                                   BTreeSet<AccountId> (the nonces' accounts: the signers),
+#                                   promotions: BTreeSet<u64>, private_signers: BTreeSet<Actor> },
+#                  execution { root { to: Actor, message: Vec<u8> } },
+#                  nonces: BTreeMap<AccountId, u128>, fee: Option<FeeDeclaration>,
+#                  admission_evidence: Vec<Evidence> }
+#                Actor = (account, program); Authority: None = 0, Signer = 1 (a signature authorizes
+#                the actor); sets and maps encode sorted by their bytes.
+#                Evidence: Key(33-byte key state) = 0, Pda { program, seed } = 1.
+#   hash         SHA-256("/LEE/v0.3/Message/Public/" padded ‖ borsh(message)), as on rc3
+#   signed       SHA-256("/LEE/v0.4/KeyedMessage/Public/" padded ‖ zone ‖ hash ‖ every signer's next
+#                key state, in account order): what each signer signs (zone: getZoneId)
+#   witness      Vec<WitnessEntry { auth_data: Vec<u8>, next: 33-byte key state }>, one per signer in
+#                account order (lez/keys04.nim)
+#   transaction  borsh { message, witness_set }; LeeTransaction::Public = 0x00 ‖ it
+# What changed from v0.4.0-rc3: each actor names its Authority, the context carries private_signers,
+# the fee left the execution for after the nonces, Key evidence is a key state, the signed value is
+# bound to the zone and the next keys, and a witness is an entry, not (signature, x-only key).
 
 import std/algorithm
 
@@ -451,11 +462,12 @@ type
   LezActor* = object
     account*: seq[byte]
     program*: seq[byte]
+    signer*: bool                  ## v0.4.1 Authority::Signer: a signature of its account authorizes it
 
   EvidenceKind* = enum ekKey, ekPda
   LezEvidence* = object
     case kind*: EvidenceKind
-    of ekKey: key*: seq[byte]
+    of ekKey: key*: seq[byte]      ## the account's 33-byte initial key state
     of ekPda:
       pdaProgram*: seq[byte]
       seed*: seq[byte]
@@ -463,15 +475,21 @@ type
   LezMessage4* = object
     root*: LezActor                ## the actor the transaction's root call goes to
     message*: seq[byte]            ## that call's message, borsh
-    actors*: seq[LezActor]         ## every public actor the transaction touches (a set)
+    actors*: seq[LezActor]         ## every public actor the transaction touches (a map to its authority)
     nonces*: seq[tuple[account: seq[byte], nonce: UInt128]]   ## the signers' nonces (a map)
     fee*: Option[LezFee]
     evidence*: seq[LezEvidence]    ## admits public accounts no one has used yet
 
-proc nativeActor*(account: seq[byte]): LezActor =
+  LezWitness4* = object
+    authData*: seq[byte]           ## BIP-340 signature ‖ x-only key, after the initial key state at nonce 0
+    next*: seq[byte]               ## the 33-byte key state the signer rotates to
+
+const KeyedPublicPrefix = "/LEE/v0.4/KeyedMessage/Public/"
+
+proc nativeActor*(account: seq[byte], signer = false): LezActor =
   ## An account's native balance (Actor::native_balance).
   need32(account, "an account id")
-  LezActor(account: account, program: NativeTokenProgram)
+  LezActor(account: account, program: NativeTokenProgram, signer: signer)
 
 proc cmpBytes(a, b: seq[byte]): int =
   for i in 0 ..< min(a.len, b.len):
@@ -484,6 +502,9 @@ proc bActor(b: var seq[byte], a: LezActor) =
   b.add a.account
   b.add a.program
 
+proc need33(b: seq[byte], what: string) =
+  if b.len != 33 or b[0] != 0: raise newException(ValueError, what & " must be a 33-byte Schnorr key state")
+
 proc messageBorsh*(m: LezMessage4): seq[byte] =
   var actors = m.actors
   actors.sort(proc(x, y: LezActor): int =
@@ -491,21 +512,34 @@ proc messageBorsh*(m: LezMessage4): seq[byte] =
     if c != 0: c else: cmpBytes(x.program, y.program))
   var dedup: seq[LezActor]
   for a in actors:
-    if dedup.len == 0 or dedup[^1] != a: dedup.add a
+    if dedup.len > 0 and dedup[^1].account == a.account and dedup[^1].program == a.program:
+      if dedup[^1].signer != a.signer:
+        raise newException(ValueError, "an actor is declared twice with two authorities")
+      continue
+    dedup.add a
   var nonces = m.nonces
   nonces.sort(proc(x, y: tuple[account: seq[byte], nonce: UInt128]): int = cmpBytes(x.account, y.account))
   # public_context
   result.bU32(uint32(dedup.len))
-  for a in dedup: result.bActor(a)
+  for a in dedup:
+    result.bActor(a)
+    result.add (if a.signer: 1'u8 else: 0'u8)
   result.bU32(uint32(nonces.len))
   for n in nonces:
     need32(n.account, "a signer's account")
     result.add n.account
   result.bU32(0)                                  # promotions: a public transaction selects none
+  result.bU32(0)                                  # private_signers: a public transaction declares none
   # execution
   result.bActor(m.root)
   result.bU32(uint32(m.message.len))
   result.add m.message
+  # nonces
+  result.bU32(uint32(nonces.len))
+  for n in nonces:
+    result.add n.account
+    result.add @(n.nonce.toBytesLE())
+  # fee
   if m.fee.isNone: result.add 0'u8
   else:
     let f = m.fee.get
@@ -515,17 +549,12 @@ proc messageBorsh*(m: LezMessage4): seq[byte] =
     result.bU64(f.gasLimit)
     result.bU64(f.tip)
     result.add @(f.maxFee.toBytesLE())
-  # nonces
-  result.bU32(uint32(nonces.len))
-  for n in nonces:
-    result.add n.account
-    result.add @(n.nonce.toBytesLE())
   # admission evidence
   result.bU32(uint32(m.evidence.len))
   for e in m.evidence:
     case e.kind
     of ekKey:
-      need32(e.key, "an x-only key")
+      need33(e.key, "an initial key")
       result.add 0'u8
       result.add e.key
     of ekPda:
@@ -536,21 +565,32 @@ proc messageBorsh*(m: LezMessage4): seq[byte] =
       result.add e.seed
 
 proc messageHash*(m: LezMessage4): array[32, byte] =
-  ## What each signer signs, the fee payer included.
+  ## The message's hash, which every signed value starts from.
   sha256(padded(MessagePrefix) & messageBorsh(m))
 
-proc publicTxBorsh*(m: LezMessage4, witnesses: seq[LezWitness]): seq[byte] =
+proc messageWithKeys*(m: LezMessage4, zone: seq[byte], next: seq[seq[byte]]): array[32, byte] =
+  ## What each signer signs on LEZ v0.4.1: the message's hash bound to the zone (getZoneId) and to
+  ## every signer's next key state, in account order.
+  need32(zone, "a zone id")
+  var b = padded(KeyedPublicPrefix) & zone & @(messageHash(m))
+  for k in next:
+    need33(k, "a next key")
+    b.add k
+  sha256(b)
+
+proc publicTxBorsh*(m: LezMessage4, witnesses: seq[LezWitness4]): seq[byte] =
   result = messageBorsh(m)
   result.bU32(uint32(witnesses.len))
   for w in witnesses:
-    if w.signature.len != 64: raise newException(ValueError, "a signature must be 64 bytes")
-    need32(w.xonly, "an x-only key")
-    result.add w.signature
-    result.add w.xonly
+    if w.authData.len notin [96, 129]: raise newException(ValueError, "authentication data is 96 or 129 bytes")
+    need33(w.next, "a next key")
+    result.bU32(uint32(w.authData.len))
+    result.add w.authData
+    result.add w.next
 
-proc publicTxHash*(m: LezMessage4, witnesses: seq[LezWitness]): string =
+proc publicTxHash*(m: LezMessage4, witnesses: seq[LezWitness4]): string =
   hexOf(sha256(publicTxBorsh(m, witnesses)))
 
-proc leeTxPublic*(m: LezMessage4, witnesses: seq[LezWitness]): seq[byte] =
+proc leeTxPublic*(m: LezMessage4, witnesses: seq[LezWitness4]): seq[byte] =
   ## LeeTransaction::Public on v0.4: what sendTransaction carries (base64 of these bytes).
   @[0'u8] & publicTxBorsh(m, witnesses)

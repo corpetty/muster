@@ -54,7 +54,7 @@ block:
   doAssert not p.ok and p.error == "no-prover" and "private: false" notin p.detail,
     "asked for private: refused, with no offer of public"
   p = msigPostureOf(%*{"private": false}, unreadable, none)
-  doAssert p.ok and not p.private, "private: false is public, and the zone is not asked"
+  doAssert p.ok and not p.private, "private: false is public, and a zone that cannot be read does not block it"
   p = msigPostureOf(%*{}, unreadable, both)
   doAssert not p.ok and p.error == "refused" and "connection refused" in p.detail and "private: false" in p.detail
   p = msigPostureOf(%*{"private": "yes"}, line("v0.3"), both)

@@ -4095,8 +4095,10 @@ proc msigProver(line: string): MsigProver =
 
 var gZoneLines = initTable[string, string]()   ## LEZ RPC url → its line, read once
 proc lezZoneLine(program: seq[byte]): string =
-  ## The configured zone's LEZ line ("v0.3" | "v0.4"), read from how it answers for the program's
-  ## own account; raises when the zone cannot be read.
+  ## The configured zone's LEZ line (LineV03 "v0.3" | LineV04 "v0.4", LEZ v0.4.1 | LineV04Rc3
+  ## "v0.4.0-rc3", refused on every path), read from how it answers for the program's own account
+  ## and for getZoneId (MsigLive.zoneLine); raises when the zone cannot be read, and only a
+  ## successful read is kept.
   if gLezRpc notin gZoneLines:
     gZoneLines[gLezRpc] = newMsigLive(newLezRpc(gLezRpc), moduleKeystore(), gLezChain, program, lezMemberLabel(0)).zoneLine()
   gZoneLines[gLezRpc]
@@ -4138,11 +4140,12 @@ proc msigPrivFor(chain: string, program, createKey: seq[byte]): MsigPrivate =
     if gms.isNone: raise newException(WalletError, "you hold no group secret for this private multisig")
     # the prover for this zone's LEZ line: v0.3 and v0.4 are separate modules (exo-cc7)
     let line = newMsigLive(newLezRpc(gLezRpc), ks, chain, program, lezMemberLabel(0)).zoneLine()
+    refuseRc3(line)   # a v0.4.0-rc3 zone: refused before any prover is asked
     let p = msigProver(line)
     if p == nil: raise newException(WalletError, proverModuleFor(line) & " is not loaded: install it to prove a private multisig's transactions on this zone")
     let fit = proverFits(p.health(), line)
     if not fit.ok:
-      raise newException(WalletError, "the loaded " & proverModuleFor(line) & " proves for another LEZ line than this zone's (" & line &
+      raise newException(WalletError, "the loaded " & proverModuleFor(line) & " does not prove for this zone's LEZ line (" & line &
                          "): install " & fit.want)
     let cer = ceremonyOf(gSession.roomEvents(), gSession.topic, ck)
     if cer.isNone: raise newException(WalletError, "no ceremony in this room for that multisig")
@@ -4226,7 +4229,7 @@ proc msigFeeJson(pc: MsigPrivate): JsonNode =
   let ck = msigbytes.hexOf(pc.createKey)
   if ck in gMsigFeeCache and epochTime() - gMsigFeeCache[ck].at < 4.0: return gMsigFeeCache[ck].json
   try:
-    if pc.zoneLine() != "v0.4": return newJNull()
+    if pc.zoneLine() != LineV04: return newJNull()
     let s = pc.feeStatus()
     result = %*{"funded": s.funded, "balance": $s.balance, "reserve": $s.reserve, "low": s.low, "covers": $s.covers,
                 "note": pc.feeNoteN}
@@ -4280,7 +4283,7 @@ proc msigPrivateTick(c: MsigCeremony, ks: Keystore, me: string) =
   elif c.createKey notin gMsigCreated or epochTime() - gMsigCreated[c.createKey].at > 60.0:
     # on LEZ v0.4 Create pays its fee from the group's fee account (D17): wait for a member's
     # top-up (lez_msig_topup) to land rather than send a Create the prover can only refuse
-    if pc.feeNote.len == 0 and pc.zoneLine() == "v0.4": return
+    if pc.feeNote.len == 0 and pc.zoneLine() == LineV04: return
     let sent = pc.sendOp(msigbytes.borsh(MsigInstruction(kind: ikCreate, zone: hexToBytes(c.zone), config: configOf(c))))
     if sent.ok: gMsigCreated[c.createKey] = (sent.hash, epochTime())
 
@@ -4675,7 +4678,7 @@ proc musterLezMsigRotate(d: LezMsigDriver, j: JsonNode): string =
     if r.retired: return $(%*{"error": "retired", "detail": "it already rotated: act at its successor " & msigbytes.hexOf(r.successor)})
     if not r.found: return $(%*{"error": "not-on-chain", "detail": "the multisig is not on chain"})
     st = r.state
-    if pc.zoneLine() != "v0.4":
+    if pc.zoneLine() != LineV04:
       return $(%*{"error": "rotation-unsupported", "detail": "LEZ v0.3 cannot rotate (no actor messages): " & MigrateHint})
     if not pc.rotates():
       return $(%*{"error": "rotation-unsupported",
@@ -4795,7 +4798,7 @@ proc musterLezMsigStateRead(acct: string): string =
     let ck = msigbytes.hexOf(la.createKey)
     var rotates = false
     if live of MsigPrivate:
-      try: rotates = MsigPrivate(live).zoneLine() == "v0.4" and MsigPrivate(live).rotates()
+      try: rotates = MsigPrivate(live).zoneLine() == LineV04 and MsigPrivate(live).rotates()
       except CatchableError: discard
     # each member as the room names them, for "Remove" (D19)
     var names = newJObject()
@@ -5924,17 +5927,27 @@ proc musterLezPending(): string =
   $(%*{"pending": pend, "recent": gLezRecent})
 
 proc musterLezMemberAccount(index: string): string =
-  ## One of this instance's LEZ member accounts; empty index = the first still fresh.
+  ## One of this instance's LEZ member accounts; empty index = the first still fresh. On a LEZ
+  ## v0.4.1 zone (one that answers getZoneId) the account is the one MsigLive.payer() pays from:
+  ## its member key's nonce-0 key state names it, and `key` is that 33-byte key state, which a
+  ## funder names to pay a fresh one (memberAccountOn). On v0.3 the x-only key's account, as before.
   let ks = moduleKeystore()
-  proc entry(i: int, fresh: JsonNode): JsonNode =
-    let key = ks.lezMemberKey(lezMemberLabel(i))
-    let id = publicAccountId(key)
-    # the public key too: LEZ v0.4 admits a fresh account only by it, so its first funder needs it
-    %*{"index": i, "account": lezHx(id), "base58": accountIdToBase58(id), "key": lezHx(key), "fresh": fresh}
-  proc isFresh(rpc: LezRpc, i: int): bool =
-    let a = rpc.getAccount(publicAccountId(ks.lezMemberKey(lezMemberLabel(i))))
-    a.owner.len == 0 and a.data.len == 0 and a.nonce.isZero
   let rpc = newLezRpc(gLezRpc)
+  var line = LineV03
+  try:
+    if rpc.getZoneIdOpt().isSome: line = LineV04
+  except CatchableError as e:
+    return $(%*{"error": "sequencer-unreachable", "detail": e.msg})
+  proc entry(i: int, fresh: JsonNode): JsonNode =
+    let (id, key) = memberAccountOn(ks, lezMemberLabel(i), line)
+    # the admitting key too: LEZ v0.4 admits a fresh account only by it, so its first funder needs it
+    %*{"index": i, "account": lezHx(id), "base58": accountIdToBase58(id), "key": lezHx(key), "fresh": fresh,
+       "line": line}
+  proc isFresh(rpc: LezRpc, i: int): bool =
+    let id = memberAccountOn(ks, lezMemberLabel(i), line).id
+    if line == LineV04: return rpc.getAccount04(id).fresh()
+    let a = rpc.getAccount(id)
+    a.owner.len == 0 and a.data.len == 0 and a.nonce.isZero
   if index.strip().len > 0:
     var i: int
     try: i = parseInt(index.strip())

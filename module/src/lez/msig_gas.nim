@@ -68,23 +68,39 @@ proc maxFeeFor*(gasLimit: uint64, wireBytes: int, baseFeeCeiling: uint64): uint6
 
 # ── a private multisig's fee account (LEZ v0.4, D17, exo-8ef) ──────────────────────────────
 # Every private transaction pays its fee inside its proof, from the group's fee account. The
-# executor (programs/lez-msig/lez04/host/src/exec.rs `reserve`) prices it as LEZ's private fee at
-# the next block's highest base fees (`private_reserve`: fee_core's `private_fee_required` with no
-# public cycles), and the whole reserve leaves the account: its surplus over the fee is kept as tip.
+# executor (programs/lez-msig/lez04/host/src/exec.rs) prices each one as LEZ's private fee at the
+# next block's highest base fees, measured: LEZ v0.4.1 charges a private transaction by its size
+# (v0.4.0-rc3: a flat PRIVATE_GAS_STOR), so the executor runs it unproven and prices its charged
+# bytes. Before a transaction is built, the fee account is judged against a bound on that size.
 
 const
   PrivateVerifyGas* = 409_764'u64
-    ## fee_core::market::PRIVATE_VERIFY_GAS at v0.4.0-rc3: the execution gas every private
-    ## transaction is charged, for verifying its succinct receipt
-  PrivateGasStor* = 223_551'u64 + 512'u64
-    ## fee_core::market::PRIVATE_GAS_STOR at v0.4.0-rc3 (PROOF_BYTES + PRIVATE_PAD_BYTES): the
-    ## size every private transaction is priced at
+    ## fee_core::market::PRIVATE_VERIFY_GAS at v0.4.1 (as at v0.4.0-rc3): the execution gas every
+    ## private transaction is charged, for verifying its succinct receipt
+  PrivateTxBytesBound* = 223_047'u64 + 16_384'u64
+    ## fee_core::market::PROOF_BYTES at v0.4.1 (the size a proof is charged at, risc0 3.1.0) plus
+    ## room for the rest of a lez-msig transaction: the charged size every private transaction
+    ## here stays under (msig_host04's PRIVATE_TX_BYTES_BOUND)
+  PrivateEffectCyclesBound* = 200_000'u64
+    ## the effect cycles a private transaction's public part may meter (msig_host04's
+    ## PRIVATE_EFFECT_CYCLES_BOUND): the executor refuses to prove one that meters more
+    ## (fee-over-bound), so the bounds below hold for every fee it pays
 
-proc privateReserve*(nextExecCeiling, nextStorCeiling: uint64, effectCycles = 0'u64): UInt128 =
-  ## What the next private transaction takes from the fee account:
-  ## `(PRIVATE_VERIFY_GAS + effect cycles)·exec + PRIVATE_GAS_STOR·stor` at the next block's
-  ## ceilings (getFeeState), as the executor prices it (it passes no effect cycles).
-  (PrivateVerifyGas.u128 + effectCycles.u128) * nextExecCeiling.u128 + PrivateGasStor.u128 * nextStorCeiling.u128
+proc privateReserve*(nextExecCeiling, nextStorCeiling: uint64): UInt128 =
+  ## What the next private transaction takes from the fee account at most:
+  ## `(PRIVATE_VERIFY_GAS + PrivateEffectCyclesBound)·exec + PrivateTxBytesBound·stor` at the next
+  ## block's ceilings (getFeeState), msig_host04's `private_fee_bound`. The executor pays the fee it
+  ## measures, which never exceeds this (`v04_fee_bound.rs`).
+  (PrivateVerifyGas.u128 + PrivateEffectCyclesBound.u128) * nextExecCeiling.u128 +
+    PrivateTxBytesBound.u128 * nextStorCeiling.u128
+
+proc topUpFeeBound*(nextExecCeiling, nextStorCeiling: uint64): UInt128 =
+  ## What a top-up's payer pays at most beside the amount (LEZ v0.4.1: declared publicly, its gas
+  ## limit the verification, the cycles and an eighth more, and 20,000): msig_host04's
+  ## `top_up_fee_bound`, at the bounds. The declared cap never exceeds it.
+  let cycles = PrivateEffectCyclesBound
+  let gas = PrivateVerifyGas + cycles + cycles div 8 + 20_000'u64
+  gas.u128 * nextExecCeiling.u128 + PrivateTxBytesBound.u128 * nextStorCeiling.u128
 
 type FeeAccountStatus* = object
   funded*: bool          ## the room carries a note of the fee account: someone topped it up
