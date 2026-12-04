@@ -3325,3 +3325,9 @@
 {"type":"dep_add","timestamp":"2026-12-04T13:16:45.492973993Z","issue_id":"exo-0d3.43","payload":{"dep_type":"parent-child","depends_on":"exo-0d3"}}
 {"type":"status_update","timestamp":"2026-12-04T13:16:45.78470601Z","issue_id":"exo-0d3.43","payload":{"status":"in_progress"}}
 {"type":"comment","timestamp":"2026-12-04T13:16:46.064339268Z","issue_id":"exo-0d3","payload":{"body":"Resumed 2026-12-04: Muster runs on Basecamp 0.4.0 and LEZ v0.4.1 (Muster 0.7.0). First: porting lez-msig's v0.4 line to v0.4.1 (exo-77e). The devnet appears reset (program and funder gone), so D19's devnet deploy needs the devnet's version confirmed and the funder funded again."}}
+{"type":"comment","timestamp":"2026-12-04T13:56:35.130113569Z","issue_id":"exo-7a3.11","payload":{"body":"Merged as #425 (lez_core 0.8.0, lez-wallet-rpc, dry-run fees, initial key for funding; live on a local v0.4.1 zone). Not yet live: a send through the real core, the private split on v0.4.1, the public testnet."}}
+{"type":"close","timestamp":"2026-12-04T13:56:35.428141855Z","issue_id":"exo-7a3.11","payload":{}}
+{"type":"comment","timestamp":"2026-12-04T13:56:35.732361095Z","issue_id":"exo-7a3.13","payload":{"body":"Merged as #424: identity-backend=platform retired."}}
+{"type":"close","timestamp":"2026-12-04T13:56:36.061848231Z","issue_id":"exo-7a3.13","payload":{}}
+{"type":"comment","timestamp":"2026-12-04T13:56:36.336331492Z","issue_id":"exo-7a3.14","payload":{"body":"Merged: corpetty/logos-nim-sdk#9 (every export protocol 0.9.0 declares) and #428 (muster_module on Basecamp 0.4.0's SDK set). Ships in Muster 0.8.0."}}
+{"type":"close","timestamp":"2026-12-04T13:56:36.628443878Z","issue_id":"exo-7a3.14","payload":{}}
