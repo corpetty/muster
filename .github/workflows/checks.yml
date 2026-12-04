@@ -130,56 +130,18 @@ jobs:
         run: scripts/ci/cache.sh drop-superseded nimcache- "$NIMCACHE_KEY"
 
   # The LEZ programs' pure rule crates; the guests, hosts and provers need risc0 and stay out.
+  # Not cached (exo-44f): built cold the job takes about 2 min, beside a suite of 8 min or more,
+  # and its cache was 0.9–1.3 GB, mostly the git databases of LEZ and its dependencies.
   rust-cores:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: write        # scripts/ci/cache.sh drop-superseded, on main only
     env:
-      SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
-      GH_TOKEN: ${{ github.token }}
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - name: Cache key
-        run: echo "RUST_CORES_KEY=rust-cores-deps-${{ hashFiles('programs/*/Cargo.lock') }}" >> "$GITHUB_ENV"
-      # Downloaded crates and git databases, never their unpacked sources (cargo unpacks them
-      # again in seconds); the targets pruned to dependencies before the save (exo-44f).
-      - id: cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            programs/lez-msig/target
-            programs/lez-quest/target
-          key: ${{ env.RUST_CORES_KEY }}
-          restore-keys: rust-cores-deps-
       - name: msig_core
-        id: msig
         working-directory: programs/lez-msig
         run: cargo test -p msig_core --locked
       - name: quest_core
-        id: quest
         working-directory: programs/lez-quest
         run: cargo test -p quest_core --locked
-      - name: Cache sizes, the targets pruned to dependencies
-        if: ${{ !cancelled() && steps.msig.outcome == 'success' && steps.quest.outcome == 'success' }}
-        run: |
-          scripts/ci/cache.sh prune-target programs/lez-msig/target programs/lez-quest/target
-          scripts/ci/cache.sh size ~/.cargo/registry/index ~/.cargo/registry/cache ~/.cargo/git/db \
-            programs/lez-msig/target programs/lez-quest/target
-      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true' && steps.msig.outcome == 'success' && steps.quest.outcome == 'success' }}
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            programs/lez-msig/target
-            programs/lez-quest/target
-          key: ${{ env.RUST_CORES_KEY }}
-      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true' && steps.msig.outcome == 'success' && steps.quest.outcome == 'success' }}
-        run: scripts/ci/cache.sh drop-superseded rust-cores- "$RUST_CORES_KEY"

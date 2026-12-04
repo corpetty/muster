@@ -13,7 +13,7 @@
 #   prune-zone <lez-dir>          a LEZ checkout's target down to the two binaries
 #                                 infra/lez/localnet.sh runs; it skips the build when both exist.
 #   size <path>...                each path's size, and the whole set as actions/cache would
-#                                 upload it (tar | zstd -T0 --long=30, its own compression).
+#                                 upload it (tar | zstdmt, as its v4 log shows: no --long).
 #   drop-superseded <prefix> <key>
 #                                 delete main's other caches under <prefix> once <key> is saved
 #                                 there: a cache keyed on sources (nimcache-) would otherwise
@@ -62,8 +62,8 @@ size() {
     if [ -e "$p" ]; then du -sh "$p"; have+=("$p"); else echo "(absent) $p"; fi
   done
   [ ${#have[@]} -gt 0 ] || return 0
-  echo "as uploaded (zstd -T0 --long=30): $(human "$(tar -cPf - "${have[@]}" 2>/dev/null \
-    | zstd -T0 --long=30 -q -c | wc -c)")"
+  echo "as uploaded (tar | zstdmt): $(human "$(tar -cPf - "${have[@]}" 2>/dev/null \
+    | zstd -T0 -q -c | wc -c)")"
 }
 
 drop_superseded() {
