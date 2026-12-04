@@ -93,8 +93,12 @@ is the security release that followed an outside review of 0.4.0.
   - deploying `lez04/artifacts/msig.bin` (the one v0.4.1 guest, rotation included) immutable on a
     v0.4.1 devnet, releasing `lez_msig_v04_module` 0.3.0, and pointing `lez-msig-program` at it;
   - a real-proving benchmark of the fee sweep, the rotation and a sweep;
-  - **waiting on funds:** the devnet funder (`Public/A7D1JP1LZv9WnCuSZ5y89by5BvgbWJ7m4gUPzVM7KWDZ`)
-    holds 0 LEZ as of 2026-12-01; about 150M covers the deploy and the benchmark.
+  - **waiting on funds, and on the devnet running v0.4.1:** the v0.4.1 funder is
+    `Public/9VrtHrEFgAgMYeNsAovyVtEVTD5mz7ymLexv7svZ9GFS` (initial key
+    `0048e9ea581eb4cc88aeb8ab65c4460e0f00a74be99394a03788f5b3c434380727`, which a v0.4.1
+    transfer to a fresh account names); about 150M covers the deploy and the benchmark. On
+    2026-12-04 the devnet did not answer `getZoneId`, so it was not yet on v0.4.1. The rc3
+    funder was `Public/A7D1JP1LZv9WnCuSZ5y89by5BvgbWJ7m4gUPzVM7KWDZ`.
 - The rc3 devnet's multisigs went with its reset; nothing older runs on v0.4.1, so there is no
   old program to migrate from.
 - A private Queue's slack is shorter than its proof (exo-30b).
