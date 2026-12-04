@@ -121,8 +121,6 @@ import ../src/coordination/settle_up    # net several splits into fewer payments
 import ../src/transport/rln_status     # the node's RLN membership as a connectivity row (exo-eb6.3)
 import ../src/transport/rln_probe      # …read from delivery and the two RLN modules
 import ../src/wallet/keystore_status   # the official EVM keystore as a status row (exo-149.1 K1)
-import ../src/crypto/platform_identity     # the room identity held by the platform (exo-833)
-import ../src/crypto/platform_identity_lp  # …reached through signer_manager_module over lp_*
 import ../src/wallet/keystore_probe    # …read from keystore_module over lp_*
 import ../src/wallet/chain_endpoint    # an EVM endpoint: a URL, or the platform's eth_rpc_module (exo-d4d.3)
 import ../src/wallet/eth_rpc_lp        # …eth_rpc_module over lp_*
@@ -408,13 +406,11 @@ var gKeystoreBinding = ""
   ## …and its F-14 binding (encodeLink hex), signed once at selection; public, so it is
   ## saved beside the other settings and published beside each approval
 var gIdentityBackend = "local"
-  ## exo-833: "local" (the identity in muster's own keyfile) or "platform:<Ed25519 public key>",
-  ## an identity key the person's keystore_module holds, reached through signer_manager_module
-  ## (identity_platform_request). Changed only while this instance has joined no room: a room
-  ## knows a member by its identity, and grants sealed to the old one would not open.
-var gIdentityAccount = ""
-  ## exo-833: the keystore_module account (kr_…) request_identity named for that key: what
-  ## identity_platform_unlock asks the manager to open for muster again
+  ## Where the room identity lives: "local", muster's own keyfile. "platform:<key>" (the
+  ## identity in the person's keystore_module, exo-833) was retired in 0.7.1 (exo-7a3.13): it
+  ## needed signer-manager methods no released module has. A profile that saved it is kept as
+  ## saved and refused at open, never moved to the local key without the person's say: its
+  ## rooms know the member by the platform key.
 var gSupportPrompt = ""
   ## exo-168: "dismissed" once the person closed the Like Muster? prompt; kept on this machine only
 var gSettingsLoaded = false
@@ -441,7 +437,6 @@ proc loadSettingsFile() =
       if j.hasKey("keystoreAccount"): gKeystoreAccount = j["keystoreAccount"].getStr()
       if j.hasKey("keystoreBinding"): gKeystoreBinding = j["keystoreBinding"].getStr()
       if j.hasKey("identityBackend"): gIdentityBackend = j["identityBackend"].getStr("local")
-      if j.hasKey("identityAccount"): gIdentityAccount = j["identityAccount"].getStr()
       if j.hasKey("supportPrompt"): gSupportPrompt = j["supportPrompt"].getStr()
       if j.hasKey("delivery"):
         gDeliveryConfig = deliveryConfigFor(j["delivery"].getStr())
@@ -478,7 +473,6 @@ proc saveSettingsFile() =
                                    "keystoreAccount": gKeystoreAccount,
                                    "keystoreBinding": gKeystoreBinding,
                                    "identityBackend": gIdentityBackend,
-                                   "identityAccount": gIdentityAccount,
                                    "supportPrompt": gSupportPrompt}))
   except CatchableError: discard
 
@@ -539,6 +533,13 @@ proc demoChatIdOf(secpSeed: seq[byte]): string =
   ## A demo role's room-membership id (ed25519 ++ x25519 hex, as members speak it).
   toHex(encFromSeed(demoEncSeed(secpSeed)).identity().toBytes())
 
+proc retiredIdentityMsg(backend: string): string =
+  ## Why a profile whose room identity was kept in the Basecamp wallet no longer opens.
+  "this profile's room identity is kept in your Basecamp wallet (identity-backend " & backend &
+    "), which Muster no longer supports: it needed signer-manager methods no released module " &
+    "has. Its rooms know you by that key. To start again with Muster's own identity, set " &
+    "identity-backend to local; you will then need to be invited to those rooms again."
+
 proc moduleKeystore(): Keystore =
   if gKeystore == nil:
     let dir = instanceDir()
@@ -588,12 +589,11 @@ proc moduleKeystore(): Keystore =
         "(scripts/demo-peer.sh … --isolate --fresh does this for you); otherwise " &
         "set the passphrase this keyfile was created with.")
     loadSettingsFile()      # infra settings live beside the identity — load them once
-    # exo-833: the room identity in the person's keystore_module, the rest of this keystore kept
-    if gIdentityBackend.startsWith("platform:"):
-      try:
-        gKeystore = newPlatformIdentityKeystore(gKeystore, managerPort(), gIdentityBackend[9 .. ^1])
-      except KeystoreError as e:
-        raise newException(KeystoreError, "identity-backend " & gIdentityBackend & ": " & e.msg)
+    # exo-7a3.13: a room identity kept in the Basecamp wallet (exo-833) is retired. This
+    # profile's rooms know the member by that key, so it is refused, not swapped for the local one.
+    if gIdentityBackend != "local":
+      gKeystore = nil
+      raise newException(KeystoreError, retiredIdentityMsg(gIdentityBackend))
   gKeystore
 
 proc myAddress(): Address = moduleKeystore().address()
@@ -6734,17 +6734,14 @@ proc musterSetSetting(key, value: string): string =
       return $(%*{"error": "lez-multisig-program is the program's image id: 64 hex characters"})
     gLezProgram = v
   of "identity-backend":
-    # exo-833: where the room identity lives. Only while no room is joined (gIdentityBackend).
+    # Only "local" since exo-7a3.13: the platform identity (exo-833) is retired. Setting it is
+    # the way back for a profile that saved the platform one; its rooms need a new invitation.
     let v = value.strip().toLowerAscii()
-    let pk = (if v.startsWith("platform:"): v[9 .. ^1] else: "")
-    if v != "local" and (pk.len != 64 or not pk.allCharsInSet(HexDigits)):
-      return $(%*{"error": "identity-backend is \"local\" or \"platform:<Ed25519 public key, 64 hex>\" (identity_platform_status gives it)"})
+    if v != "local":
+      return $(%*{"error": "identity-backend is \"local\": a room identity kept in the Basecamp wallet is no longer supported"})
     if v != gIdentityBackend:
-      if loadJoinedRooms(joinedRoomsPath()).len > 0:
-        return $(%*{"error": "identity-backend changes only before any room is joined: each room knows this member by its identity"})
       gIdentityBackend = v
-      if v == "local": gIdentityAccount = ""
-      gKeystore = nil       # the next use opens the keyfile again and wraps it as set
+      gKeystore = nil       # the next use opens the keyfile again
   of "lez-quest-program":
     # the quest record program (exo-267.8, programs/lez-quest): its account id on the zone,
     # hex or base58; "" turns quests off
@@ -6785,94 +6782,3 @@ proc musterSetSetting(key, value: string): string =
     return $(%*{"error": "unknown setting: " & key})
   saveSettingsFile()         # persist beside the keystore, so it survives a restart
   musterSettings()
-
-# ── the room identity held by the platform (exo-833) ─────────────────────────────
-# The person's keystore_module makes muster an identity key of its own (signer_manager_module
-# request_identity, derived for muster_module/<context>) once they approve it in the keys app,
-# unlocked for muster with confirm false so authorship needs no prompt per message. When that
-# unlock runs out, identity_platform_unlock asks for it again. The ask's receipt stays in this
-# process's memory; a relaunch while it waits asks again.
-var gIdReq: PlatformAsk
-var gIdLast = newJNull()
-  ## how the last ask ended without a result ({kind, reason}), shown once by the status
-
-const IdentityContext = "default"
-  ## One identity for every room for now; a key per room (rule 8) needs a room-scoped seam.
-
-proc platformLocked(): bool =
-  ## Did the platform identity last refuse because muster's unlock is gone? Read off the open
-  ## keystore only: opening it here would open the keyfile for a status line.
-  gKeystore != nil and gKeystore of PlatformIdentityKeystore and
-    PlatformIdentityKeystore(gKeystore).locked
-
-proc identityAsked(ask: proc(): PlatformAsk): string =
-  if gIdReq.handle.len > 0:
-    return $(%*{"ok": false, "error": "already asking: approve or reject it in the keys app",
-                "handle": gIdReq.handle, "kind": gIdReq.kind})
-  try:
-    gIdReq = ask()
-  except KeystoreError as e:
-    var r = %*{"ok": false, "error": e.msg}
-    if e.msg.contains("did not answer"): r["install"] = %"signer_manager_module"
-    return $r
-  gIdLast = newJNull()
-  $(%*{"ok": true, "handle": gIdReq.handle, "kind": gIdReq.kind, "state": "offered"})
-
-proc musterIdentity_platform_request(): string =
-  identityAsked(proc(): PlatformAsk = askIdentity(managerPort(), IdentityContext))
-
-proc musterIdentity_platform_unlock(): string =
-  if not gIdentityBackend.startsWith("platform:"):
-    return $(%*{"ok": false, "error": "the room identity is muster's own (identity-backend local): nothing to unlock"})
-  if gIdentityAccount.len == 0:
-    return $(%*{"ok": false, "error": "no account is known for this identity: ask for it again (identity_platform_request)"})
-  identityAsked(proc(): PlatformAsk = askUnlock(managerPort(), gIdentityAccount))
-
-proc musterIdentity_platform_status(): string =
-  var o = %*{"state": "none", "backend": gIdentityBackend, "locked": platformLocked(),
-             "changeable": loadJoinedRooms(joinedRoomsPath()).len == 0}
-  if gIdentityBackend.startsWith("platform:"):
-    o["publicKey"] = %gIdentityBackend[9 .. ^1]
-    o["account"] = %gIdentityAccount
-  if gIdReq.handle.len == 0:
-    if gIdLast.kind != JNull:
-      o["state"] = %"ended"
-      for k, v in gIdLast: o[k] = v
-      gIdLast = newJNull()
-    return $o
-  o["kind"] = %gIdReq.kind
-  let p = pollAsk(managerPort(), gIdReq)
-  case p{"state"}.getStr()
-  of "waiting":
-    o["state"] = %"waiting"
-    o["handle"] = %gIdReq.handle
-    o["step"] = p{"step"}
-  of "ended":
-    o["state"] = %"ended"
-    o["reason"] = p{"reason"}
-    gIdReq = PlatformAsk()
-  else:
-    let res = p{"result"}
-    let kind = gIdReq.kind
-    gIdReq = PlatformAsk()
-    o["state"] = %"ready"
-    if kind == "unlock":
-      # The next request settles as it arrives again, and the keystore learns it from that one.
-      if platformLocked(): PlatformIdentityKeystore(gKeystore).locked = false
-      o["locked"] = %false
-      o["unlocked"] = res
-      return $o
-    let pk = res{"publicKey"}.getStr()
-    let applied = musterSetSetting("identity-backend", "platform:" & pk)
-    let ok = not parseJson(applied).hasKey("error")
-    if ok:
-      gIdentityAccount = res{"account"}.getStr()
-      saveSettingsFile()
-    o["backend"] = %gIdentityBackend
-    o["publicKey"] = %pk
-    o["account"] = res{"account"}
-    o["context"] = res{"context"}
-    o["unlocked"] = res{"unlocked"}
-    o["applied"] = %ok
-    o["detail"] = %(if ok: "" else: parseJson(applied){"error"}.getStr())
-  $o

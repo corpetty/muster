@@ -531,18 +531,6 @@ class MusterUi
     // reading it also advances them (the module's keystore pump).
     SLOT(void loadKeystoreRequests())
     PROP(QString keystoreRequestsJson="{}" READONLY)
-    // The room identity held by the person's wallet (identity_platform_status, exo-833):
-    // {backend, locked, changeable, publicKey?, account?, state: none|waiting|ended|ready,
-    // kind?, handle?, reason?, applied?, detail?}. Settings polls it while open and raises
-    // keystore.accounts.open {handle} for each new waiting ask.
-    SLOT(void loadIdentityPlatform())
-    PROP(QString identityPlatformJson="{}" READONLY)
-    // Ask for the key (identity_platform_request) or for muster's unlock again
-    // (identity_platform_unlock); the reply {ok, handle, kind} or {ok:false, error, install?}
-    // lands in identityAskJson, then the status is re-read.
-    SLOT(void identityPlatformRequest())
-    SLOT(void identityPlatformUnlock())
-    PROP(QString identityAskJson="{}" READONLY)
     // Package Manager, asked through intents_module (exo-c67). Since Basecamp 0.4 it
     // answers packages.install and packages.show only there, and a view's logos.request
     // reaches only the providers that answer in their views, so the backend asks: on the

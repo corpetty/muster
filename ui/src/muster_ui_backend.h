@@ -106,9 +106,6 @@ public:
     void loadKeystoreStatus() override;
     void keystoreSelect(const QString &address) override;
     void loadKeystoreRequests() override;
-    void loadIdentityPlatform() override;
-    void identityPlatformRequest() override;
-    void identityPlatformUnlock() override;
     void raisePackageIntent(const QString &intent, const QString &name) override;
     void loadSecurityLevels() override;
     void loadRoomAccount() override;

@@ -263,7 +263,8 @@ What Muster lacked is built on three branches under corpetty, proposed upstream 
 | Possession proofs | Muster's keystore | — | a record leg covers an Ed25519 proof; BIP-340 waits on LEZ messages |
 | Every platform | mixed (`lez_msig_module` linux-amd64) | the branches are pure Rust | — |
 
-Muster's side so far (exo-833.3):
+Muster's side (exo-833.3), **retired 2026-12-03 (exo-7a3.13).** The setting needed signer-manager and keystore methods that only corpetty's forks had, on 0.1.0. Those forks are now 10 and 14 commits behind the 0.2.x line, which rewrote the keystore's wallet model. Muster 0.7.1 removes the setting, its three methods and the Settings holder. A profile that saved `identity-backend = platform:…` is refused at open, with a message saying so. Setting it back to `local` lets the profile start again with Muster's own identity; its rooms need a new invitation. What follows is the record of what was built; `Keystore.edSignRecord` stays.
+
 - `Keystore.edSignRecord` passes the routine signatures (authorship, after-claims, join requests)
   as records, so the manager can show what it signs.
 - `PlatformIdentityKeystore` (`module/src/crypto/platform_identity.nim`) holds the room identity
