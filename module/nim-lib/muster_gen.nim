@@ -529,8 +529,30 @@ proc logos_module_accept_token(moduleName: cstring, token: cstring): cint {.expo
   discard saveToken($moduleName, $token)
   0
 
+# THE INBOUND DOOR (protocol 0.8): a CALLER's token, never filed with the outbound ones.
+proc logos_module_accept_inbound_token(caller: cstring, token: cstring): cint {.exportc, cdecl.} =
+  if caller == nil or token == nil: return -1
+  acceptInboundToken($caller, $token)
+
+# The host's grant of privileged services, into THIS image's gate state (protocol 0.3).
+proc logos_module_grant_host_services(servicesJson: cstring): cint {.exportc, cdecl.} =
+  if servicesJson == nil: return -1
+  grantHostServices($servicesJson)
+
+# Teardown (protocol 0.5): the done-callback, then the question.
+proc logos_module_set_unload_done_callback(cb: UnloadDoneCb, userData: pointer) {.exportc, cdecl.} =
+  setUnloadDoneCallback(cb, userData)
+
+proc logos_module_about_to_unload(): cint {.exportc, cdecl.} =
+  aboutToUnload()
+
+# Who called this dispatch (protocol 0.6): non-nil pushes, nil pops the innermost.
+proc logos_module_set_call_caller(callerJson: cstring) {.exportc, cdecl.} =
+  if callerJson == nil: popCaller() else: pushCaller($callerJson)
+
+# The protocol this module linked, forwarded (a static string: the host does not free it).
 proc logos_module_get_protocol_version(): cstring {.exportc, cdecl.} =
-  cstring"0.1.0"
+  protocolVersionC()
 
 proc logos_module_string_free(s: cstring) {.exportc, cdecl.} =
   freeCString(s)
