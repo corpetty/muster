@@ -5,9 +5,9 @@ name: LEZ e2e
 # programs/lez-msig/artifacts/msig.bin, then: the program alone through its key-free operations
 # (live_public), the private posture (live_private), and the room's flow (lez_msig_live_e2e).
 # The second job, lez-msig-v04, does the same for the LEZ v0.4 port (programs/lez-msig/lez04) on a
-# local LEZ v0.4.0-rc3 zone: live_public04, live_private04, live_exec04, and the room's private
-# posture through msig_exec04 (lez_msig_private_e2e), and D19's rotation on the next program
-# (msig-next.bin, deployed beside the current one). Every proof is a dev-mode receipt.
+# local LEZ v0.4.1 zone: the tests on LEE's own state (v04_*), live_public04, live_private04,
+# live_exec04, and the room's private posture through msig_exec04 (lez_msig_private_e2e), D19's
+# rotation included, on the one v0.4 guest (D20). Every proof is a dev-mode receipt.
 # Real-proving runs are too slow for a hosted runner; they are BENCHMARKS.md's.
 
 on:
@@ -157,7 +157,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
-      MUSTER_LEZ_VERSION: v0.4.0-rc3
+      MUSTER_LEZ_VERSION: v0.4.1
       # LEE's test-utils (the host tests' dev-dependency) refuse a release build without debug
       # assertions; the executor's dev-mode runs want a release build (labbook lez-v04-port §13)
       CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
@@ -175,10 +175,10 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
-            ~/.cache/muster/lez-v0.4.0-rc3
-            ~/.cache/muster/risc0
-          key: lez-zone-v0.4.0-rc3-${{ hashFiles('infra/lez/localnet.sh') }}
-          restore-keys: lez-zone-v0.4.0-rc3-
+            ~/.cache/muster/lez-v0.4.1
+            ~/.cache/muster/risc0-3.1.0
+          key: lez-zone-v0.4.1-${{ hashFiles('infra/lez/localnet.sh') }}
+          restore-keys: lez-zone-v0.4.1-
       - id: host-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -186,48 +186,36 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             programs/lez-msig/lez04/target
-          key: lez-msig-host04-${{ hashFiles('programs/lez-msig/lez04/Cargo.lock') }}
-          restore-keys: lez-msig-host04-
+          key: lez-msig-host041-${{ hashFiles('programs/lez-msig/lez04/Cargo.lock') }}
+          restore-keys: lez-msig-host041-
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/muster/nimpkgs
           key: nimpkgs-${{ hashFiles('module/metadata.json') }}
           restore-keys: nimpkgs-
-      - name: risc0's recursion circuit (its S3 bucket answers 403 since 2026-11-23, exo-ba5)
+      # LEZ v0.4.1 locks risc0 3.1.0: its recursion circuit ships as crates (no S3 download, so no
+      # RECURSION_SRC_PATH), and genesis wants the r0vm of the same version, which localnet.sh
+      # takes from ~/.cache/muster/risc0-3.1.0
+      - name: r0vm 3.1.0 (genesis runs in risc0's executor)
         run: |
-          sum=744b999f0a35b3c86753311c7efb2a0054be21727095cf105af6ee7d3f4d8849
-          zkr=/nix/store/2dd045zdaad44awdpscjw5fdw97bvpcb-$sum.zip
-          if ! nix-store --realise "$zkr" >/dev/null; then
-            zkr=$RUNNER_TEMP/$sum.zip
-            curl -fsSL -o "$zkr" "https://github.com/corpetty/muster/releases/download/muster-v0.4.0/$sum.zip"
-          fi
-          echo "$sum  $zkr" | sha256sum -c
-          echo "RECURSION_SRC_PATH=$zkr" >> "$GITHUB_ENV"
-      - name: r0vm 3.0.5 (genesis runs in risc0's executor)
-        run: |
-          mkdir -p ~/.cache/muster/risc0
-          test -x ~/.cache/muster/risc0/bin/r0vm \
-            || cargo install risc0-r0vm --version 3.0.5 --locked --root ~/.cache/muster/risc0
-      # Both guests (exo-3dc): the deployed program (msig.bin), which every step but the rotation
-      # runs on, and the next one (msig-next.bin), which can rotate (D19). The prover proves for each.
-      - name: A local LEZ v0.4.0-rc3 zone, the deployed program and the next one
+          mkdir -p ~/.cache/muster/risc0-3.1.0
+          test -x ~/.cache/muster/risc0-3.1.0/bin/r0vm \
+            || cargo install risc0-r0vm --version 3.1.0 --locked --root ~/.cache/muster/risc0-3.1.0
+      # One guest since v0.4.1 (D20): artifacts/msig.bin, rotation (D19) included
+      - name: A local LEZ v0.4.1 zone and the program
         run: |
           infra/lez/localnet.sh
           infra/lez/localnet.sh deploy programs/lez-msig/lez04/artifacts/msig.bin | tee "$RUNNER_TEMP/deploy.txt"
           prog=$(grep -o 'hex [0-9a-f]\{64\}' "$RUNNER_TEMP/deploy.txt" | cut -d' ' -f2)
           test -n "$prog"
           echo "PROGRAM=$prog" >> "$GITHUB_ENV"
-          infra/lez/localnet.sh deploy programs/lez-msig/lez04/artifacts/msig-next.bin | tee "$RUNNER_TEMP/deploy-next.txt"
-          next=$(grep -o 'hex [0-9a-f]\{64\}' "$RUNNER_TEMP/deploy-next.txt" | cut -d' ' -f2)
-          test -n "$next"
-          echo "NEXT_PROGRAM=$next" >> "$GITHUB_ENV"
       - if: steps.zone-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
-            ~/.cache/muster/lez-v0.4.0-rc3
-            ~/.cache/muster/risc0
-          key: lez-zone-v0.4.0-rc3-${{ hashFiles('infra/lez/localnet.sh') }}
+            ~/.cache/muster/lez-v0.4.1
+            ~/.cache/muster/risc0-3.1.0
+          key: lez-zone-v0.4.1-${{ hashFiles('infra/lez/localnet.sh') }}
       - name: The host tests and msig_exec04, built once (release, debug assertions on)
         working-directory: programs/lez-msig/lez04
         # integration tests build the package's binaries with the tests' features, so this also
@@ -240,7 +228,14 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             programs/lez-msig/lez04/target
-          key: lez-msig-host04-${{ hashFiles('programs/lez-msig/lez04/Cargo.lock') }}
+          key: lez-msig-host041-${{ hashFiles('programs/lez-msig/lez04/Cargo.lock') }}
+      - name: The program on LEE's own state, dev-mode receipts (v04_*)
+        working-directory: programs/lez-msig/lez04
+        env:
+          RISC0_DEV_MODE: "1"
+        run: |
+          tests=$(ls host/tests/v04_*.rs | xargs -n1 basename | sed 's/\.rs$//; s/^/--test /' | tr '\n' ' ')
+          cargo test --release -p msig_host04 --locked $tests
       - name: The program alone, public posture (live_public04)
         working-directory: programs/lez-msig/lez04
         env:
@@ -258,19 +253,19 @@ jobs:
           MSIG_LIVE_RPC: http://127.0.0.1:3040
           RISC0_DEV_MODE: "1"
         run: MSIG_LIVE_PROGRAM=$PROGRAM cargo test --release -p msig_host04 --locked --test live_exec04 -- --nocapture
-      - name: From a muster room, the private posture (lez_msig_private_e2e; §13 rotates on the next program)
+      - name: From a muster room, the private posture (lez_msig_private_e2e; §13–§14 rotate)
         env:
           OUT: ${{ runner.temp }}/e2e
           RISC0_DEV_MODE: "1"
           TEST_TIMEOUT: "5400"
         run: |
           test -x programs/lez-msig/lez04/target/release/msig_exec04
-          MUSTER_LEZ_MSIG_PROGRAM=$PROGRAM MUSTER_LEZ_MSIG_NEXT_PROGRAM=$NEXT_PROGRAM module/tests/run-suite.sh e2e lez_msig_private
+          MUSTER_LEZ_MSIG_PROGRAM=$PROGRAM module/tests/run-suite.sh e2e lez_msig_private
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lez-e2e-v04-logs
           path: |
             ${{ runner.temp }}/e2e
-            ~/.cache/muster/lez-v0.4.0-rc3/.muster-run/sequencer.log
+            ~/.cache/muster/lez-v0.4.1/.muster-run/sequencer.log
           if-no-files-found: ignore
