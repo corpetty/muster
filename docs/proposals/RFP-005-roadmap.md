@@ -84,21 +84,23 @@ is the security release that followed an outside review of 0.4.0.
   - peak memory is about 9.6 GB.
 
 **Left.**
-- **D19 on the devnet** (exo-3dc). Rotation is built in the program (#403) and from the room
+- **D19 on the testnet** (exo-3dc). Rotation is built in the program (#403) and from the room
   (#409, `docs/design/lez-msig.md` §8 "Rotation from the room", D20): removing a member proposes a
   rotation, the new group secret goes only to those who stay, each of whom re-derives the
   successor before signing; one transaction retires the vault and moves its configuration and
   balance; the removed member is re-keyed out; late deposits are swept forward. `lez_msig_private_e2e`
   §13–§14 run it on a local v0.4 zone, in CI. Left:
-  - deploying `lez04/artifacts/msig.bin` (the one v0.4.1 guest, rotation included) immutable on a
-    v0.4.1 devnet, releasing `lez_msig_v04_module` 0.3.0, and pointing `lez-msig-program` at it;
+  - deploying `lez04/artifacts/msig.bin` (the one v0.4.1 guest, rotation included) immutable on the
+    v0.4.1 testnet, releasing `lez_msig_v04_module` 0.3.0, and pointing `lez-msig-program` at it;
   - a real-proving benchmark of the fee sweep, the rotation and a sweep;
-  - **waiting on funds, and on the devnet running v0.4.1:** the v0.4.1 funder is
-    `Public/9VrtHrEFgAgMYeNsAovyVtEVTD5mz7ymLexv7svZ9GFS` (initial key
-    `0048e9ea581eb4cc88aeb8ab65c4460e0f00a74be99394a03788f5b3c434380727`, which a v0.4.1
-    transfer to a fresh account names); about 150M covers the deploy and the benchmark. On
-    2026-12-04 the devnet did not answer `getZoneId`, so it was not yet on v0.4.1. The rc3
-    funder was `Public/A7D1JP1LZv9WnCuSZ5y89by5BvgbWJ7m4gUPzVM7KWDZ`.
+  - **waiting on funds:** the v0.4.1 network is the LEZ **testnet** (`https://testnet.lez.logos.co`,
+    L1 deposit channel `0404…04`); the rc3 devnet (`46.225.45.199`) is not the target. Its
+    funder is `Public/9VrtHrEFgAgMYeNsAovyVtEVTD5mz7ymLexv7svZ9GFS` (initial key
+    `0048e9ea581eb4cc88aeb8ab65c4460e0f00a74be99394a03788f5b3c434380727`). Funded from L1 by a
+    Channel Deposit whose metadata is `6nfLuAdjijisjK5CMPsRWhUiAWY8cKSznfLDxa1eUxRZwo4` (base58 of
+    `01 00` + that key: v0.4.1 names a deposit's recipient by key, and a bare account id strands
+    it; `MUSTER_LEZ_VERSION=v0.4.1 infra/lez/funder.sh --zone testnet deposit-metadata`). About
+    150M covers the deploy and the benchmark.
 - The rc3 devnet's multisigs went with its reset; nothing older runs on v0.4.1, so there is no
   old program to migrate from.
 - A private Queue's slack is shorter than its proof (exo-30b).
