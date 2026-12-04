@@ -127,8 +127,8 @@ r0vm_on_path() {
   # v0.4.0-rc3, 3.1.0 for v0.4.1 (exo-7a3.11). A mismatch fails genesis ("Your installation
   # of the r0vm server is not compatible"). A version of its own lives in
   # ~/.cache/muster/risc0-<version>/bin, so several can sit side by side.
-  local want
-  want=$(awk '/^name = "risc0-zkvm"$/{getline; gsub(/[^0-9.]/,""); print; exit}' "$DIR/Cargo.lock" 2>/dev/null)
+  local want=""
+  [ -f "$DIR/Cargo.lock" ] && want=$(awk '/^name = "risc0-zkvm"$/{getline; gsub(/[^0-9.]/,""); print; exit}' "$DIR/Cargo.lock" 2>/dev/null || true)
   if [ -n "$want" ] && [ -x "$HOME/.cache/muster/risc0-$want/bin/r0vm" ]; then
     export PATH="$HOME/.cache/muster/risc0-$want/bin:$PATH"; return 0
   fi
@@ -267,8 +267,8 @@ start04() {
 }
 
 start() {
-  r0vm_on_path
   build
+  r0vm_on_path      # after build: the version it needs is the one the checkout locks
   if running; then echo "already running (pid $(cat "$PIDFILE")); '$0 stop' first for a fresh chain"; exit 0; fi
   is04 && start04
   local cfg home
