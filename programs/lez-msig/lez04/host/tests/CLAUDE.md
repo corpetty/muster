@@ -35,6 +35,12 @@ remaining two pay; an outsider can pay the successor's address (its binding regi
 A second test: an outsider pays the RETIRED vault's address publicly (its binding), and one sweep
 collects the deposit and forwards it (`sweep_tx_collecting`).
 
+`v04_fee_bound.rs`: every private step's measured fee (and a top-up's declared cap) within the bound a
+client judges a fee account and a payer against before anything is built (`private_fee_bound`,
+`top_up_fee_bound`: PRIVATE_EFFECT_CYCLES_BOUND and PRIVATE_TX_BYTES_BOUND, which the executor
+refuses to exceed, `fee-over-bound`), priced at 9/9; and the bounds as the formulas Muster's
+`lez/msig_gas.nim` mirrors.
+
 `v04_gas.rs`: what every step meters (Create, Execute of a transfer or a config change, Queue,
 ExecuteQueued, Spend; across members and approvals), as the sequencer meters it. `MSIG_GAS_OUT`
 writes `module/tests/vectors/lez-msig/v04-gas.json`, which Muster's per-step gas limits are held to.

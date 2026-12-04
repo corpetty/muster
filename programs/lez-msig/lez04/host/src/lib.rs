@@ -105,8 +105,14 @@ pub struct Proven {
     pub fee_post: Option<Account>,
     /// Every private action, for notes besides these two (a rotation's successor, D19).
     pub actions: Vec<PrivateAction>,
-    /// The fee the proof pays from the fee account (0 when it pays none).
+    /// The fee the proof pays from the fee account, or for a top-up the cap its payer declared
+    /// (0 when unpriced).
     pub fee: u128,
+    /// What the fee was priced on, when priced (`with_fee_pricing`): the effect cycles and the
+    /// charged bytes measured; each within its bound (`PRIVATE_EFFECT_CYCLES_BOUND`,
+    /// `PRIVATE_TX_BYTES_BOUND`), or the proof was refused.
+    pub cycles: u64,
+    pub bytes: u64,
 }
 
 impl Proven {
@@ -678,8 +684,10 @@ impl Msig {
         if let Some((header, proof)) = &self.undisclosed {
             programs = programs.with_undisclosed(self.program, *header, proof.clone());
         }
+        let mut measured = (0, 0);
         if let (Some((exec, stor)), true) = (self.pricing, input.fee.is_some()) {
-            let (cycles, bytes) = measure(&input, &simulation, &programs, &nonces, None, promote, &extras.seals)?;
+            let (cycles, bytes) = within_bounds(measure(&input, &simulation, &programs, &nonces, None, promote, &extras.seals)?)?;
+            measured = (cycles, bytes);
             let amount = private_reserve(cycles, bytes, exec, stor);
             if let Some(f) = input.fee.as_mut() {
                 f.amount = amount;
@@ -693,8 +701,9 @@ impl Msig {
                 None => FeeDeclaration { payer, gas_limit: fee_core::market::PRIVATE_VERIFY_GAS + 2_000_000, tip: 0, max_fee: 0 },
                 Some((exec, stor)) => {
                     let probe = FeeDeclaration { payer, gas_limit: 0, tip: 0, max_fee: 0 };
-                    let (cycles, bytes) = measure(&input, &simulation, &programs, &nonces, Some(probe), promote, &extras.seals)?;
-                    let gas_limit = (fee_core::market::PRIVATE_VERIFY_GAS + cycles + cycles / 8 + 20_000).min(fee_core::market::MAX_GAS_EXEC);
+                    let (cycles, bytes) = within_bounds(measure(&input, &simulation, &programs, &nonces, Some(probe), promote, &extras.seals)?)?;
+                    measured = (cycles, bytes);
+                    let gas_limit = declared_gas_limit(cycles);
                     FeeDeclaration { payer, gas_limit, tip: 0, max_fee: fee_core::assess::fee_for(gas_limit, bytes, 0, exec, stor) }
                 }
             }),
@@ -713,7 +722,7 @@ impl Msig {
         let fee_post = self.decrypt_fee(&actions);
         let mut message = PpMessage::from_circuit_output(nonces, output);
         message.fee = declaration;
-        Ok(Proven { message, proof, post, fee_post, actions, fee: paid })
+        Ok(Proven { message, proof, post, fee_post, actions, fee: paid, cycles: measured.0, bytes: measured.1 })
     }
 
     /// The multisig's note among a transaction's private actions, as a member decrypts it.
@@ -875,6 +884,42 @@ pub fn fee_inbox() -> AccountId {
 /// (`Msig::with_fee_pricing`).
 pub fn private_reserve(effect_cycles: u64, charged_bytes: u64, next_exec_ceiling: u64, next_stor_ceiling: u64) -> u128 {
     fee_core::assess::private_fee_required(effect_cycles, charged_bytes, next_exec_ceiling, next_stor_ceiling)
+}
+
+/// The effect cycles a private lez-msig transaction's public part may meter: a public payee's
+/// credit, a deposit's or top-up's public debit, a Call's public rows. The executor refuses to prove
+/// one that meters more (`fee-over-bound`), so the bounds below hold for every fee it pays, and a
+/// member's client can judge a fee account (and a top-up's payer) before anything is built.
+/// Measured on LEE v0.4.1 state (`v04_fee_bound.rs`): every step here meters well under it.
+pub const PRIVATE_EFFECT_CYCLES_BOUND: u64 = 200_000;
+
+/// A private transaction's in-proof fee at most, at these base fees: what a fee account must hold
+/// for the next one (`fee-too-low`, Muster's `feeAccountStatus`). The measured fee never exceeds it.
+pub fn private_fee_bound(exec: u64, stor: u64) -> u128 {
+    private_reserve(PRIVATE_EFFECT_CYCLES_BOUND, PRIVATE_TX_BYTES_BOUND, exec, stor)
+}
+
+/// The gas limit a top-up's payer declares for `cycles` measured: the proof's verification, the
+/// cycles and an eighth more, and 20,000 of slack.
+pub fn declared_gas_limit(cycles: u64) -> u64 {
+    (fee_core::market::PRIVATE_VERIFY_GAS + cycles + cycles / 8 + 20_000).min(fee_core::market::MAX_GAS_EXEC)
+}
+
+/// A top-up's declared fee at most, at these base fees: what its payer must hold beside the amount.
+/// The declared cap never exceeds it.
+pub fn top_up_fee_bound(exec: u64, stor: u64) -> u128 {
+    fee_core::assess::fee_for(declared_gas_limit(PRIVATE_EFFECT_CYCLES_BOUND), PRIVATE_TX_BYTES_BOUND, 0, exec, stor)
+}
+
+/// A measurement within the bounds every fee bound assumes, else the refusal that keeps them true.
+fn within_bounds((cycles, bytes): (u64, u64)) -> Result<(u64, u64), lee::error::LeeError> {
+    if cycles > PRIVATE_EFFECT_CYCLES_BOUND || bytes > PRIVATE_TX_BYTES_BOUND {
+        return Err(lee::error::LeeError::InvalidInput(format!(
+            "fee-over-bound: the transaction meters {cycles} effect cycles and {bytes} charged bytes, past the \
+             {PRIVATE_EFFECT_CYCLES_BOUND} and {PRIVATE_TX_BYTES_BOUND} its fee is bounded by"
+        )));
+    }
+    Ok((cycles, bytes))
 }
 
 /// The charged size a private lez-msig transaction stays under: LEZ's fixed proof size and 16 KiB

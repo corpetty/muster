@@ -2,7 +2,7 @@
 ## LEZ line (exo-cc7; src/wallet/msig_prover.nim). The v0.3 and v0.4 lines are separate builds,
 ## so they are separate modules a host may hold side by side:
 ##   1. a v0.4 zone needs lez_msig_v04_module, a v0.3 zone lez_msig_module;
-##   2. a prover reporting line "v0.4" fits a v0.4 zone, not a v0.3 one;
+##   2. a prover reporting line "v0.4" at version 0.3.x fits a v0.4 zone (LEZ v0.4.1), not a v0.3 one;
 ##   3. one reporting no line (lez_msig_module) fits a v0.3 zone, not a v0.4 one, and the answer
 ##      names the module to install;
 ##   4. a prover that reports nothing (the test CLI, chosen by its caller) is taken at its word;
@@ -24,14 +24,16 @@ template check(cond: bool, what: string) =
 
 check(proverModuleFor("v0.4") == "lez_msig_v04_module" and proverModuleFor("v0.3") == "lez_msig_module",
       "each line names its own module")
-let v04 = %*{"ok": true, "line": "v0.4", "busy": false}
+let v04 = %*{"ok": true, "line": "v0.4", "busy": false, "version": "0.3.0"}
 let v03 = %*{"ok": true, "busy": false}
 check(proverFits(v04, "v0.4").ok, "the v0.4 module fits a v0.4 zone")
 check(not proverFits(v04, "v0.3").ok, "and not a v0.3 one")
 check(proverFits(v04, "v0.3").want == "lez_msig_module (LEZ v0.3)", "which names the v0.3 module")
 check(proverFits(v03, "v0.3").ok, "the v0.3 module fits a v0.3 zone")
 let f = proverFits(v03, "v0.4")
-check(not f.ok and f.want == "lez_msig_v04_module (LEZ v0.4)", "and not a v0.4 one, which names the v0.4 module")
+check(not f.ok and f.want == "lez_msig_v04_module 0.3.x (LEZ v0.4.1)", "and not a v0.4 one, which names the v0.4 module at 0.3.x")
+check(not proverFits(%*{"ok": true, "line": "v0.4", "busy": false}, "v0.4").ok,
+      "a v0.4 module that reports no version (0.2.x, LEZ v0.4.0-rc3's) does not fit a v0.4.1 zone")
 check(proverFits(%*{}, "v0.4").ok and proverFits(newJNull(), "v0.3").ok, "a prover reporting nothing is taken at its word")
 
 # 5. the manifest's module requirement follows the hook

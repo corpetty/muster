@@ -14,7 +14,9 @@
 ##                         SHA-256("/LEE/v0.3/AccountId/Public/Schn/" ‖ commitment at nonce 0))
 ##   auth data     BIP-340 signature (64) ‖ x-only key (32); at nonce 0 the initial key state first
 ##                 (33 bytes), which the zone checks names the account
-## The secret is the account's root: a member's LEZ key's own 32 bytes (`Keystore.lezMemberKey04*`).
+## The secret is the account's root: a member's LEZ key's own 32 bytes, which the keystore holds and uses
+## through `Keystore.lezMemberKeyState04` (a key state at a nonce) and `Keystore.lezMemberAuth04` (a
+## witness's authentication data); it never leaves the keystore.
 
 import stint
 import ../hashing/sha256

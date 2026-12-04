@@ -81,12 +81,26 @@ const
     ## fee_core::market::PROOF_BYTES at v0.4.1 (the size a proof is charged at, risc0 3.1.0) plus
     ## room for the rest of a lez-msig transaction: the charged size every private transaction
     ## here stays under (msig_host04's PRIVATE_TX_BYTES_BOUND)
+  PrivateEffectCyclesBound* = 200_000'u64
+    ## the effect cycles a private transaction's public part may meter (msig_host04's
+    ## PRIVATE_EFFECT_CYCLES_BOUND): the executor refuses to prove one that meters more
+    ## (fee-over-bound), so the bounds below hold for every fee it pays
 
-proc privateReserve*(nextExecCeiling, nextStorCeiling: uint64, effectCycles = 0'u64): UInt128 =
+proc privateReserve*(nextExecCeiling, nextStorCeiling: uint64): UInt128 =
   ## What the next private transaction takes from the fee account at most:
-  ## `(PRIVATE_VERIFY_GAS + effect cycles)·exec + bytes·stor` at the next block's ceilings
-  ## (getFeeState), the bytes at PrivateTxBytesBound. The executor pays the measured fee, never more.
-  (PrivateVerifyGas.u128 + effectCycles.u128) * nextExecCeiling.u128 + PrivateTxBytesBound.u128 * nextStorCeiling.u128
+  ## `(PRIVATE_VERIFY_GAS + PrivateEffectCyclesBound)·exec + PrivateTxBytesBound·stor` at the next
+  ## block's ceilings (getFeeState), msig_host04's `private_fee_bound`. The executor pays the fee it
+  ## measures, which never exceeds this (`v04_fee_bound.rs`).
+  (PrivateVerifyGas.u128 + PrivateEffectCyclesBound.u128) * nextExecCeiling.u128 +
+    PrivateTxBytesBound.u128 * nextStorCeiling.u128
+
+proc topUpFeeBound*(nextExecCeiling, nextStorCeiling: uint64): UInt128 =
+  ## What a top-up's payer pays at most beside the amount (LEZ v0.4.1: declared publicly, its gas
+  ## limit the verification, the cycles and an eighth more, and 20,000): msig_host04's
+  ## `top_up_fee_bound`, at the bounds. The declared cap never exceeds it.
+  let cycles = PrivateEffectCyclesBound
+  let gas = PrivateVerifyGas + cycles + cycles div 8 + 20_000'u64
+  gas.u128 * nextExecCeiling.u128 + PrivateTxBytesBound.u128 * nextStorCeiling.u128
 
 type FeeAccountStatus* = object
   funded*: bool          ## the room carries a note of the fee account: someone topped it up

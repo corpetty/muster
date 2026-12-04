@@ -92,7 +92,7 @@ use lee::public_transaction::WitnessEntry;
 use lee_core::signing_key::SigningKeyState;
 use program_loader_core::LoaderActorState;
 
-use crate::{fee_inbox, private_reserve, program, vault_balance, Msig, PrivateFee, Proven, PRIVATE_TX_BYTES_BOUND};
+use crate::{fee_inbox, private_fee_bound, program, vault_balance, Msig, PrivateFee, Proven};
 
 fn h32(v: &Value, k: &str) -> Result<[u8; 32], String> {
     let s = v.get(k).and_then(Value::as_str).ok_or(format!("missing {k}"))?;
@@ -246,9 +246,10 @@ async fn pricing(c: &SequencerClient) -> Result<(u64, u64), String> {
 }
 
 /// A private transaction's fee at most, at these base fees, before it is measured: what a fee
-/// account must hold to pay it (`fee-too-low`). The proof pays the measured fee (`Proven::fee`).
+/// account must hold to pay it (`fee-too-low`). The proof pays the measured fee (`Proven::fee`),
+/// which never exceeds this: a transaction metering past its bounds is refused (`fee-over-bound`).
 fn bound(exec: u64, stor: u64) -> u128 {
-    private_reserve(0, PRIVATE_TX_BYTES_BOUND, exec, stor)
+    private_fee_bound(exec, stor)
 }
 
 async fn send(c: &SequencerClient, tx: PrivacyPreservingTransaction) -> Result<String, String> {
@@ -732,7 +733,7 @@ async fn send_signed(req: &Value) -> Result<Value, String> {
         let next = key_state(w, "next")?;
         entries.push(WitnessEntry { auth_data, next });
     }
-    let p = Proven { message, proof, post: None, fee_post: None, actions: vec![], fee: 0 };
+    let p = Proven { message, proof, post: None, fee_post: None, actions: vec![], fee: 0, cycles: 0, bytes: 0 };
     let tx = p.with_signatures(&zone(&c).await?, entries)?;
     Ok(json!({"hash": send(&c, tx).await?}))
 }
@@ -779,4 +780,4 @@ const REFUSALS: &[&str] = &["below-threshold", "stale-epoch", "nonce-spent", "ba
     "not-initialised", "needs-queue", "too-early", "expired", "invalid-config", "proposer-did-not-sign", "over-limit",
     "duplicate-signer", "not-a-member", "missing-role", "executor-required", "action-not-allowed", "wrong-rows",
     "wrong-caller", "wrong-program", "stale-note", "retired", "rotation-unsupported", "nothing-to-sweep", "fee-too-low",
-    "not-retired", "wrong-successor"];
+    "not-retired", "wrong-successor", "fee-over-bound"];

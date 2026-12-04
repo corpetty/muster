@@ -159,13 +159,15 @@ proc payerFields(c: MsigPrivate, r: JsonNode): UInt128 =
   ## The payer's part of a fund or top-up request, at its nonce now (returned). LEZ v0.4.1
   ## (exo-0d3): the payer's account, and the key state its key rotates to, which the message it
   ## signs is bound to. v0.3: its x-only key. Raises when the nonce cannot be read.
+  let line = c.zoneLine()
+  refuseRc3(line)
   result = c.account(c.payer()).nonce
   r["payerNonce"] = % $result
-  if c.zoneLine() == "v0.3":
-    r["payerKey"] = %hexOf(c.ks.lezMemberKey(c.payerLabel))
-  else:
+  if line == LineV04:
     r["payer"] = %hexOf(c.payer())
     r["payerNext"] = %hexOf(c.ks.lezMemberKeyState04(c.payerLabel, result + 1.u128))
+  else:
+    r["payerKey"] = %hexOf(c.ks.lezMemberKey(c.payerLabel))
 
 proc sendOp*(c: MsigPrivate, op: seq[byte], recipients: seq[seq[byte]] = @[]): MsigSent =
   ## The program's instruction (msig_core::Instruction, borsh), proved over the latest note.
@@ -264,13 +266,15 @@ proc topUp*(c: MsigPrivate, amount: UInt128): MsigSent =
   ## proved by the prover, signed in the keystore, sent by the prover. The fee account receives all
   ## of `amount`; on LEZ v0.4.1 this member pays the transaction's fee publicly, beside it.
   # LEZ v0.4.1: the depositor also pays this transaction's fee publicly (a fee account with no
-  # note cannot pay it in the proof), at most a private transaction's reserve
+  # note cannot pay it in the proof), at most topUpFeeBound: the declared cap never exceeds it
   var need = amount
-  if c.zoneLine() != "v0.3":
-    try:
+  try:
+    let line = c.zoneLine()
+    refuseRc3(line)
+    if line == LineV04:
       let f = c.rpc.feeCeilings()
-      need = amount + privateReserve(f.exec, f.stor)
-    except CatchableError as e: return MsigSent(ok: false, error: "could not read the zone's fees: " & e.msg)
+      need = amount + topUpFeeBound(f.exec, f.stor)
+  except CatchableError as e: return MsigSent(ok: false, error: "could not read the zone: " & e.msg)
   let short = c.payerCovers(need)
   if short.len > 0: return MsigSent(ok: false, error: short)
   var r = c.request("topup")
@@ -331,11 +335,11 @@ method included*(c: MsigPrivate, hash: string): bool =
           for i in 0 ..< 32: h[i] = sign[i]
           # LEZ v0.4.1: the payer's witness entry at the nonce the request named; v0.3: (signature, key)
           let w =
-            if c.zoneLine() == "v0.3":
-              %*{"signature": hexOf(c.ks.lezMemberSign(c.payerLabel, h)), "publicKey": hexOf(c.ks.lezMemberKey(c.payerLabel))}
-            else:
+            if c.zoneLine() == LineV04:
               %*{"authData": hexOf(c.ks.lezMemberAuth04(c.payerLabel, j.payerNonce, h)),
                  "next": hexOf(c.ks.lezMemberKeyState04(c.payerLabel, j.payerNonce + 1.u128))}
+            else:
+              %*{"signature": hexOf(c.ks.lezMemberSign(c.payerLabel, h)), "publicKey": hexOf(c.ks.lezMemberKey(c.payerLabel))}
           let sent = c.prover.send(%*{"rpc": c.rpcUrl, "message": a["message"], "proof": a["proof"], "witnesses": [w]})
           if sent.hasKey("error"): j.failed = sent{"error"}.getStr() & ": " & sent{"detail"}.getStr()
           else: j.txHash = sent{"hash"}.getStr()

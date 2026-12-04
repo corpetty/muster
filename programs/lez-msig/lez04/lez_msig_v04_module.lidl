@@ -4,7 +4,7 @@ module lez_msig_v04_module {
   category "blockchain"
   depends []
 
-  method health() -> tstr description "Liveness: {ok: true, busy (a proof is running), devMode (RISC0_DEV_MODE set), prover: \"local\", line: \"v0.4\", programImageId (hex of its guest's image id), rotation: true (the guest can rotate, D19)}. Never waits on a proof."
+  method health() -> tstr description "Liveness: {ok: true, busy (a proof is running), devMode (RISC0_DEV_MODE set), prover: \"local\", line: \"v0.4\", version (this module's, 0.3.x: Muster takes a v0.4 prover only at 0.3.x, which speaks LEZ v0.4.1), programImageId (hex of its guest's image id), rotation: true (the guest can rotate, D19)}. Never waits on a proof."
 
   method derive(request_json: tstr) -> tstr description "{program, gms, createKey, rpc?} (hex, no 0x) -> {account, feeAccount, image, rotates}: the multisig's private PDA and the group's fee account, under the image the program runs (read from rpc once per program; without rpc, this prover's guest's), and whether that program can rotate (D19: this prover's guest can; a program it does not embed it cannot prove for). Proves nothing."
 

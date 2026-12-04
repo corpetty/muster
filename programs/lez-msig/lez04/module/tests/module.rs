@@ -35,6 +35,7 @@ fn health_derive_and_a_fee_top_up_as_a_job() {
     assert_eq!(j(m.sweep(json!({}).to_string()))["error"], "bad-request");
     assert_eq!(j(m.fee_sweep(json!({}).to_string()))["error"], "bad-request");
     assert_eq!(h["line"], "v0.4");
+    assert!(h["version"].as_str().unwrap().starts_with("0.3."), "its version, which Muster checks (0.3.x speaks LEZ v0.4.1): {h}");
     assert_eq!(j(m.derive("nope".into()))["error"], "bad-request");
     assert_eq!(j(m.exec(json!({"program": program}).to_string()))["error"], "bad-request");
     assert_eq!(j(m.fund(json!({}).to_string()))["error"], "bad-request");
