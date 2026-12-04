@@ -71,20 +71,34 @@ jobs:
   suite:
     runs-on: ubuntu-latest
     # ~290 tests, each compiled with -d:release; compiling dominates, so nim's own cache is
-    # kept between runs (keyed on the sources, falling back to the newest one)
+    # kept between runs (keyed on the sources, falling back to the newest one). Caches are
+    # saved from main only, and main keeps one of each: past the repository's 10 GB cap the
+    # oldest entry goes, nimcache went, and the suite took 2 h (exo-44f, scripts/ci/cache.sh).
     timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: write        # scripts/ci/cache.sh drop-superseded, on main only
+    env:
+      SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Cache keys
+        run: |
+          echo "NIMPKGS_KEY=nimpkgs-${{ hashFiles('module/metadata.json') }}" >> "$GITHUB_ENV"
+          echo "NIMCACHE_KEY=nimcache-${{ hashFiles('module/src/**', 'module/tests/**', 'module/nim-lib/**', 'module/metadata.json') }}" >> "$GITHUB_ENV"
       - uses: logos-co/setup-nix-cache-action@781f072122f4df6af0e33a7d355ebd20283e019e # v1.2.0
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - id: nimpkgs
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/muster/nimpkgs
-          key: nimpkgs-${{ hashFiles('module/metadata.json') }}
+          key: ${{ env.NIMPKGS_KEY }}
           restore-keys: nimpkgs-
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - id: nimcache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/nim
-          key: nimcache-${{ hashFiles('module/src/**', 'module/tests/**', 'module/nim-lib/**', 'module/metadata.json') }}
+          key: ${{ env.NIMCACHE_KEY }}
           restore-keys: nimcache-
       - name: module/tests/run-suite.sh
         env:
@@ -97,24 +111,75 @@ jobs:
           name: suite-logs
           path: ${{ runner.temp }}/suite
           if-no-files-found: ignore
+      - name: Cache sizes
+        if: ${{ !cancelled() }}
+        run: scripts/ci/cache.sh size ~/.cache/muster/nimpkgs ~/.cache/nim
+      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' && steps.nimpkgs.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/muster/nimpkgs
+          key: ${{ env.NIMPKGS_KEY }}
+      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' && steps.nimpkgs.outputs.cache-hit != 'true' }}
+        run: scripts/ci/cache.sh drop-superseded nimpkgs- "$NIMPKGS_KEY"
+      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' && steps.nimcache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/nim
+          key: ${{ env.NIMCACHE_KEY }}
+      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' && steps.nimcache.outputs.cache-hit != 'true' }}
+        run: scripts/ci/cache.sh drop-superseded nimcache- "$NIMCACHE_KEY"
 
   # The LEZ programs' pure rule crates; the guests, hosts and provers need risc0 and stay out.
   rust-cores:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write        # scripts/ci/cache.sh drop-superseded, on main only
+    env:
+      SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
+      GH_TOKEN: ${{ github.token }}
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Cache key
+        run: echo "RUST_CORES_KEY=rust-cores-deps-${{ hashFiles('programs/*/Cargo.lock') }}" >> "$GITHUB_ENV"
+      # Downloaded crates and git databases, never their unpacked sources (cargo unpacks them
+      # again in seconds); the targets pruned to dependencies before the save (exo-44f).
+      - id: cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
-            ~/.cargo/registry
-            ~/.cargo/git
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
             programs/lez-msig/target
             programs/lez-quest/target
-          key: rust-cores-${{ hashFiles('programs/*/Cargo.lock') }}
+          key: ${{ env.RUST_CORES_KEY }}
+          restore-keys: rust-cores-deps-
       - name: msig_core
+        id: msig
         working-directory: programs/lez-msig
         run: cargo test -p msig_core --locked
       - name: quest_core
+        id: quest
         working-directory: programs/lez-quest
         run: cargo test -p quest_core --locked
+      - name: Cache sizes, the targets pruned to dependencies
+        if: ${{ !cancelled() && steps.msig.outcome == 'success' && steps.quest.outcome == 'success' }}
+        run: |
+          scripts/ci/cache.sh prune-target programs/lez-msig/target programs/lez-quest/target
+          scripts/ci/cache.sh size ~/.cargo/registry/index ~/.cargo/registry/cache ~/.cargo/git/db \
+            programs/lez-msig/target programs/lez-quest/target
+      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true' && steps.msig.outcome == 'success' && steps.quest.outcome == 'success' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            programs/lez-msig/target
+            programs/lez-quest/target
+          key: ${{ env.RUST_CORES_KEY }}
+      - if: ${{ !cancelled() && env.SAVE_CACHE == 'true' && steps.cache.outputs.cache-hit != 'true' && steps.msig.outcome == 'success' && steps.quest.outcome == 'success' }}
+        run: scripts/ci/cache.sh drop-superseded rust-cores- "$RUST_CORES_KEY"
