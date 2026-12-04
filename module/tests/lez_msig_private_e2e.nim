@@ -31,8 +31,6 @@
 ##   (cd programs/lez-msig/lez04 && CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS=true cargo build --release -p msig_host04 --bin msig_exec04)
 ##   MUSTER_LEZ_VERSION=v0.4.1 TEST_TIMEOUT=5400 MUSTER_LEZ_MSIG_PROGRAM=<its hex> \
 ##     TEST_ARGS=http://127.0.0.1:3040 module/tests/run-suite.sh e2e lez_msig_private
-## (MUSTER_LEZ_MSIG_NEXT_PROGRAM, from the rc3 line's two guests, still names a separate program
-## for §13 when set.)
 ##
 ## On LEZ v0.4 (exo-05f; MUSTER_LEZ_VERSION=v0.4.1, the prover lez04's msig_exec04) every
 ## transaction pays its fee inside its proof from the group's fee account (D17): before Create,
@@ -41,14 +39,13 @@
 ## fresh public account only by its key (on v0.4.1 its initial key state, keys04.nim). Also on v0.4: 10. a private payee; 11. a deposit from outside
 ## the group; 12. a Call from the room (exo-0db), after every member reads the fee account's balance
 ## against the next transaction's reserve (exo-8ef) and, when it cannot pay it, Alice tops it up.
-## 13. removing a member rotates the multisig (D19, exo-3dc), on the program (or on
-## MUSTER_LEZ_MSIG_NEXT_PROGRAM when it names another),
-## in a fresh room: Alice proposes removing Carol, the new group secret sealed to Alice and Bob only;
+## 13. removing a member rotates the multisig (D19, exo-3dc), on the same program (its one guest
+## rotates, D20), in a fresh room: Alice proposes removing Carol, the new group secret sealed to Alice and Bob only;
 ## Bob re-derives the successor and approves; Bob settles: the fee account swept, then ONE transaction
 ## retires the vault and moves it, 5000, to the successor; Carol opens nothing of it and the room
 ## re-keys her out; the remaining two pay from the successor; an outsider's late deposit to the
-## retired address is swept forward. On a program that cannot rotate (rc3's deployed one) the prover
-## refuses a rotation: its multisigs move by migration (D11).
+## retired address is swept forward. (A program whose image the prover does not embed cannot be
+## proved for at all, wrong-program; msig_prover_fit_test and lez04's tests hold that path.)
 ## 14. on the successor, a time lock: a 2-of-2 removes Bob, who approves his own removal; the threshold
 ## falls to 1 of 1; the rotation is queued as an ordinary instruction and executed, after the lock, as
 ## a rotation; the second successor holds everything.
@@ -430,30 +427,13 @@ if v04:
   echo "12. a Call from the room: the vault called the native program with its own seed, the payee paid 250, every member reads the debit OK"
 
 # ── 13. removing a member rotates the multisig (LEZ v0.4, D19, exo-3dc) ──────────
-# The program that can rotate is the next guest (artifacts/msig-next.bin). The prover proves each
-# request with the guest the program's image names, so one prover serves both programs: CI deploys
-# both and names the next one MUSTER_LEZ_MSIG_NEXT_PROGRAM; a run whose only program is the next
-# one rotates there. A fresh room, so that the member who leaves is in no other lez-msig of it.
+# Since LEZ v0.4.1 there is one v0.4 guest, and it rotates (D20): the rotation runs on the same
+# program as every step above. A fresh room, so that the member who leaves is in no other lez-msig
+# of it.
 if v04:
-  let nextText = getEnv("MUSTER_LEZ_MSIG_NEXT_PROGRAM")
-  let rotProgram = (if nextText.len == 64: hexToBytes(nextText) else: program)
-  # the deployed program predates rotation: the prover says so, and refuses to prove one there
-  if not chains[0].rotates():
-    let refusedOp = borsh(MsigInstruction(kind: ikExecute, proposal: MsigProposal(multisig: a, zone: zone, epoch: 0, nonce: 200,
-      action: MsigAction(kind: akRotate, successorKey: newSeq[byte](32).mapIt(0x42'u8), successor: newSeq[byte](32).mapIt(0x43'u8),
-                         changes: @[MsigChange(kind: ccRemoveMember, removed: config.members[2].key)]),
-      expiresMs: 9_000_000_000_000'u64, proposer: config.members[0].key)))
-    let probe = newMsigPrivate(rpc, url, kss[0], Chain, program, PayerLabel, prover, newSeq[byte](32).mapIt(0x44'u8),
-                               newSeq[byte](32).mapIt(0x45'u8))
-    let sent = chains[0].sendRotate(refusedOp, probe)
-    doAssert sent.ok, sent.error
-    waitFor("the refusal", proc(): bool = chains[0].included(sent.hash))
-    doAssert "rotation-unsupported" in chains[0].failure(sent.hash), chains[0].failure(sent.hash)
-    echo "13. the deployed program cannot rotate: its multisig moves by migration (D11) (",
-         chains[0].failure(sent.hash)[0 ..< 40], "…) OK"
-  if rotProgram == program and not chains[0].rotates():
-    echo "13. skipped the rotation: no program that can rotate (deploy msig-next.bin, MUSTER_LEZ_MSIG_NEXT_PROGRAM)"
-  else:
+  let rotProgram = program
+  doAssert chains[0].rotates(), "the one v0.4.1 guest can rotate (D19, D20)"
+  block:
     var r13 = newRoom3("/muster/1/lez-msig-rotation-e2e/" & $epochTime().int & "/proto")
     let ss = @[r13.alice, r13.bob, r13.carol]
     proc poll13() =

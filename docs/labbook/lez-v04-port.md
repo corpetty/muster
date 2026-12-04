@@ -219,3 +219,21 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
     (the public posture from a room) passed 8/8 on the local v0.4.1 zone, its step 7 included. But
     the address the room shows for such an account is the rc3 form, which names no account on
     v0.4.1. Not changed by this port.
+29. **Review of the port (2026-12-04).** Five things the first cut got wrong:
+    - a failed getZoneId (a timeout, a reset) read as "no getZoneId, so rc3" and was cached until
+      restart. Only a JSON-RPC method-not-found (-32601) now reads as rc3 (`isMethodNotFound`,
+      checked against a fake sequencer through the real client); anything else raises, and a line is
+      kept only from a read that succeeded;
+    - the rc3 line fell through to v0.3 paths in the prover choice and the private seam. It is now
+      refused by one name (`unsupported-zone`, `refuseRc3`) on every path, and every v0.4 branch
+      compares to `LineV04`;
+    - `lez_member_account` still named the x-only key's account, not the one `payer()` pays from on
+      v0.4.1. Both now go through `memberAccountOn`, and the admitting key is the 33-byte nonce-0 key
+      state the funder takes;
+    - the fee pre-checks assumed no effect cycles. The executor now refuses a transaction metering
+      past 200,000 effect cycles or `PROOF_BYTES` + 16 KiB (`fee-over-bound`), and the bounds a client
+      checks take both at that cap: 7,642,755 for an in-proof fee and 8,047,755 for a top-up's at 9/9
+      (measured: about 5.75M and 5,901,714; every step here meters 0 effect cycles, since its public
+      part is the native program's);
+    - an installed 0.2.x prover (rc3's) passed the fit check by its line. The v0.4 prover now reports
+      its version, and Muster takes it only at 0.3.x.
