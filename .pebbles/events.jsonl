@@ -3331,3 +3331,5 @@
 {"type":"close","timestamp":"2026-12-04T13:56:36.061848231Z","issue_id":"exo-7a3.13","payload":{}}
 {"type":"comment","timestamp":"2026-12-04T13:56:36.336331492Z","issue_id":"exo-7a3.14","payload":{"body":"Merged: corpetty/logos-nim-sdk#9 (every export protocol 0.9.0 declares) and #428 (muster_module on Basecamp 0.4.0's SDK set). Ships in Muster 0.8.0."}}
 {"type":"close","timestamp":"2026-12-04T13:56:36.628443878Z","issue_id":"exo-7a3.14","payload":{}}
+{"type":"comment","timestamp":"2026-12-04T15:54:00.406249978Z","issue_id":"exo-7a3","payload":{"body":"Done: Muster on Basecamp 0.4.0. Shipped in muster-v0.7.0 (platform modules, AppImage) and muster-v0.8.0 (lez_core 0.8.0 / LEZ v0.4.1, lez-wallet-rpc, the Basecamp-wallet identity retired, muster_module on Basecamp 0.4.0's SDK generation); the catalogue serves 0.8.0. Upstream: logos-basecamp#618, #619; corpetty/logos-nim-sdk#9."}}
+{"type":"close","timestamp":"2026-12-04T15:54:00.700689471Z","issue_id":"exo-7a3","payload":{}}
