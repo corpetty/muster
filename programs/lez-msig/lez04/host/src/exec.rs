@@ -325,7 +325,7 @@ async fn run(req: Value) -> Result<Value, String> {
         };
         let st = states(&c, &[payer, inbox]).await?;
         let t = Instant::now();
-        let p = m.top_up_fee_tx(payer, num(&req, "payerNonce")?, num(&req, "amount")?, pre, amount_fee, inbox, st).map_err(proved)?;
+        let p = m.top_up_fee_tx(payer, num(&req, "payerNonce")?, num(&req, "amount")?, pre, st).map_err(proved)?;
         let mut out = unsigned(&p, &zone(&c).await?, &req)?;
         out["feePost"] = json!(hexb(p.fee_post.as_ref().ok_or("the fee account's new note does not decrypt")?));
         out["feeAccount"] = json!(id_hex(&fee_id));

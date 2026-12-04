@@ -72,7 +72,7 @@ fn setup(targets: Vec<Key>) -> Room {
         .with_programs_at([(m.program, program(), false)])
         .with_public_account_balances([(inbox, 1), (AccountId::new(PAYEE), 1), (dep, 100_000)]);
     let mut r = Room { state, m, s, note: None, fee_note: Account::default(), block: 0 };
-    let p = r.m.top_up_fee_tx(dep, 0, 1_000, None, FEE, inbox, r.states(&[dep, inbox])).unwrap();
+    let p = r.m.top_up_fee_tx(dep, 0, 1_000, None, r.states(&[dep, inbox])).unwrap();
     r.land(p, &[&depositor]);
     let config = Config {
         members: r.s.iter().map(|x| Member { key: x.key(), roles: role::ALL, weight: 1 }).collect(),

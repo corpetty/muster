@@ -94,7 +94,7 @@ fn removing_a_member_rotates_the_vault_and_its_fee_account_to_a_successor() {
     };
 
     // ── the 2-of-3 as it stands: fee account topped up, created, funded ──
-    let p = m1.top_up_fee_tx(dep, 0, 1_000 + FEE, None, FEE, inbox, z.states(&[dep, inbox])).unwrap();
+    let p = m1.top_up_fee_tx(dep, 0, 1_000, None, z.states(&[dep, inbox])).unwrap();
     z.land(&p, &[&member]);
     let mut fee1 = p.fee_post.unwrap();
     let config = Config {
@@ -231,7 +231,7 @@ fn an_outsiders_public_deposit_to_the_retired_vault_is_collected_and_swept_forwa
             .with_public_account_balances([(inbox, 1), (dep, 100_000), (out, 100_000)]),
         block: 0,
     };
-    let p = m1.top_up_fee_tx(dep, 0, 1_000 + FEE, None, FEE, inbox, z.states(&[dep, inbox])).unwrap();
+    let p = m1.top_up_fee_tx(dep, 0, 1_000, None, z.states(&[dep, inbox])).unwrap();
     z.land(&p, &[&member]);
     let fee1 = p.fee_post.unwrap();
     let config = Config {

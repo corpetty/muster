@@ -167,7 +167,7 @@ async fn private_multisig_on_a_live_v04_zone() {
     let nonce = l.c.get_accounts_nonces(vec![dep]).await.unwrap()[0].0;
     let states = l.states(&[dep, inbox]).await;
     let t = Instant::now();
-    let p = l.priced().await.top_up_fee_tx(dep, nonce, 4 * reserve + reserve, None, reserve, inbox, states).expect("top-up proves");
+    let p = l.priced().await.top_up_fee_tx(dep, nonce, 4 * reserve + reserve, None, states).expect("top-up proves");
     l.land("1. top-up of the group's fee account", t.elapsed().as_secs_f64(), p, &[&depositor]).await;
 
     // 2. create at the private PDA

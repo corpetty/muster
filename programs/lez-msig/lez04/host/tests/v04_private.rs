@@ -128,13 +128,14 @@ fn the_private_vault_end_to_end_each_step_paying_its_fee() {
     let inbox = AccountId::new(INBOX);
     let payee = AccountId::new(PAYEE);
 
-    // the group's fee account, topped up from a public account: its first fee comes out of the credit
+    // the group's fee account, topped up from a public account, which declares and pays that
+    // transaction's fee publicly (LEZ v0.4.1; LEE's own state charges none)
     let dep = r.depositor.account_id();
     let depositor = TestSigner::new(7);
-    let p = r.m.top_up_fee_tx(dep, 0, 1_000 + FEE, None, FEE, inbox, r.states(&[dep, inbox])).expect("top-up proves");
+    let p = r.m.top_up_fee_tx(dep, 0, 1_000, None, r.states(&[dep, inbox])).expect("top-up proves");
     r.land(p, &[&depositor]);
-    assert_eq!(vault_balance(&r.fee_note), 1_000, "the fee account holds the top-up less its own fee");
-    assert_eq!(vault_balance(&r.state.get_account_by_id(dep)), 10_000 - 1_000 - FEE);
+    assert_eq!(vault_balance(&r.fee_note), 1_000, "the fee account holds the whole top-up");
+    assert_eq!(vault_balance(&r.state.get_account_by_id(dep)), 10_000 - 1_000);
 
     // Create
     let create = Instruction::Create { zone: ZONE, config: config(&r.s) };
@@ -148,7 +149,7 @@ fn the_private_vault_end_to_end_each_step_paying_its_fee() {
     let p = r.m.deposit_tx(dep, nonce, 5_000, r.pre(), Some(r.fee()), r.states(&[dep, inbox])).expect("deposit proves");
     r.land(p, &[&depositor]);
     assert_eq!(vault_balance(r.note.as_ref().unwrap()), 5_000, "the vault's note holds the deposit");
-    assert_eq!(vault_balance(&r.state.get_account_by_id(dep)), 10_000 - 1_000 - FEE - 5_000);
+    assert_eq!(vault_balance(&r.state.get_account_by_id(dep)), 10_000 - 1_000 - 5_000);
 
     // 2 of 3 pays a public payee
     let pay = proposal(&r, 0, 1_200);
@@ -156,7 +157,7 @@ fn the_private_vault_end_to_end_each_step_paying_its_fee() {
     r.land(p, &[]);
     assert_eq!(vault_balance(r.note.as_ref().unwrap()), 3_800);
     assert_eq!(vault_balance(&r.state.get_account_by_id(payee)), 1 + 1_200, "the payee was credited publicly");
-    assert_eq!(vault_balance(&r.state.get_account_by_id(inbox)), 1 + 4 * FEE, "four fees reached the inbox");
+    assert_eq!(vault_balance(&r.state.get_account_by_id(inbox)), 1 + 3 * FEE, "three in-proof fees reached the inbox (the top-up's was declared, paid publicly)");
     assert_eq!(vault_balance(&r.fee_note), 1_000 - 3 * FEE);
 
     // below threshold: refused while proving, so nothing is sent and nothing is paid

@@ -94,7 +94,7 @@ fn run(m: usize) {
     let (inbox, payee) = (AccountId::new(INBOX), AccountId::new(PAYEE));
 
     r.row(m, "top-up of the fee account (public → private)", &[&depositor], |r| {
-        r.m.top_up_fee_tx(dep, 0, 10_000, None, FEE, inbox, r.states(&[dep, inbox]))
+        r.m.top_up_fee_tx(dep, 0, 10_000, None, r.states(&[dep, inbox]))
     });
     let config = Config {
         members: s.iter().map(|x| Member { key: x.key(), roles: role::ALL, weight: 1 }).collect(),

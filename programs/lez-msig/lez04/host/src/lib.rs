@@ -165,6 +165,9 @@ impl Proven {
 enum Fee {
     Note(PrivateFee),
     Credit { amount: u128, inbox: AccountId },
+    /// LEZ v0.4.1: paid outside the proof by a public signer, which declares it in the message
+    /// (a FeeDeclaration it signs), as LEZ's wallet does when no private payer can pay.
+    Declared { payer: AccountId },
 }
 
 /// The ciphertext padding every private transaction here asks for; a claim's filler note matches it.
@@ -480,20 +483,18 @@ impl Msig {
     }
 
     /// A top-up of the group's fee account (D17) from the public account `from`, which signs the
-    /// result's `hash()`. The
-    /// credit is promoted into the fee account's note, witnessed with its full key (every member
-    /// holds it), and the fee account pays this transaction's own fee out of it, so the first
-    /// top-up needs no funds in the group. `pre` is the fee account's current note, None the first
-    /// time.
-    #[allow(clippy::too_many_arguments)]
+    /// result's `hash()`. The credit is promoted into the fee account's note, witnessed with its full
+    /// key (every member holds it), so the group starts with no funds of its own. LEZ v0.4.1: the
+    /// depositor pays this transaction's fee publicly, declared in the message it signs. A fee paid
+    /// in the proof by the fee account would need a fallback the zone can settle alone when the
+    /// public debit fails, which an account with no note yet cannot give ("a public part that can
+    /// fail but no fee fallback"). `pre` is the fee account's current note, None the first time.
     pub fn top_up_fee_tx(
         &self,
         from: AccountId,
         from_nonce: u128,
         amount: u128,
         pre: Option<(Account, MembershipProof)>,
-        fee_amount: u128,
-        inbox: AccountId,
         public_states: HashMap<Actor, ActorState>,
     ) -> Result<Proven, lee::error::LeeError> {
         let sender = Actor::native_balance(from);
@@ -512,7 +513,7 @@ impl Msig {
             address_openings: Default::default(),
             signer_programs: Default::default(),
         };
-        self.prove(root, &mut vec![sender], vec![from], vec![witness], Some(Fee::Credit { amount: fee_amount, inbox }),
+        self.prove(root, &mut vec![sender], vec![from], vec![witness], Some(Fee::Declared { payer: from }),
                    public_states, BTreeMap::from([(from, Nonce(from_nonce))]), &[to], &Extras::default())
     }
 
@@ -639,16 +640,21 @@ impl Msig {
         extras: &Extras,
     ) -> Result<Proven, lee::error::LeeError> {
         let payer = self.fee_account().expect("private");
-        let transfer = fee.map(|f| {
+        let mut declared_by = None;
+        let transfer = fee.and_then(|f| {
             let (amount, inbox) = match f {
                 Fee::Note(f) => {
                     witnesses.push(self.fee_witness(f.note, f.proof));
                     (f.amount, f.inbox)
                 }
                 Fee::Credit { amount, inbox } => (amount, inbox),
+                Fee::Declared { payer } => {
+                    declared_by = Some(payer);
+                    return None;
+                }
             };
             actors.push(Actor::native_balance(inbox));
-            FeeTransfer { payer, recipient: inbox, amount, refund_to: None, tip: 0 }
+            Some(FeeTransfer { payer, recipient: inbox, amount, refund_to: None, tip: 0 })
         });
         // v0.4.1: a declared public actor is authorized only when it carries Signer authority and
         // its account signs (a depositor's native balance); every other is not
@@ -673,12 +679,27 @@ impl Msig {
             programs = programs.with_undisclosed(self.program, *header, proof.clone());
         }
         if let (Some((exec, stor)), true) = (self.pricing, input.fee.is_some()) {
-            let amount = measure(&input, &simulation, &programs, &nonces, exec, stor, promote, &extras.seals)?;
+            let (cycles, bytes) = measure(&input, &simulation, &programs, &nonces, None, promote, &extras.seals)?;
+            let amount = private_reserve(cycles, bytes, exec, stor);
             if let Some(f) = input.fee.as_mut() {
                 f.amount = amount;
             }
         }
-        let paid = input.fee.as_ref().map_or(0, |f| f.amount);
+        // a fee a public signer declares: a gas limit over the measured cycles and the proof's
+        // verification, capped at the next block's ceilings for the measured size
+        let declaration = match declared_by {
+            None => None,
+            Some(payer) => Some(match self.pricing {
+                None => FeeDeclaration { payer, gas_limit: fee_core::market::PRIVATE_VERIFY_GAS + 2_000_000, tip: 0, max_fee: 0 },
+                Some((exec, stor)) => {
+                    let probe = FeeDeclaration { payer, gas_limit: 0, tip: 0, max_fee: 0 };
+                    let (cycles, bytes) = measure(&input, &simulation, &programs, &nonces, Some(probe), promote, &extras.seals)?;
+                    let gas_limit = (fee_core::market::PRIVATE_VERIFY_GAS + cycles + cycles / 8 + 20_000).min(fee_core::market::MAX_GAS_EXEC);
+                    FeeDeclaration { payer, gas_limit, tip: 0, max_fee: fee_core::assess::fee_for(gas_limit, bytes, 0, exec, stor) }
+                }
+            }),
+        };
+        let paid = input.fee.as_ref().map_or(declaration.map_or(0, |d| d.max_fee), |f| f.amount);
         let (output, proof) = lee::execute_and_prove(
             input,
             &simulation,
@@ -690,7 +711,8 @@ impl Msig {
         let actions = output.execution.private_actions.clone();
         let post = self.decrypt(&actions);
         let fee_post = self.decrypt_fee(&actions);
-        let message = PpMessage::from_circuit_output(nonces, output);
+        let mut message = PpMessage::from_circuit_output(nonces, output);
+        message.fee = declaration;
         Ok(Proven { message, proof, post, fee_post, actions, fee: paid })
     }
 
@@ -743,21 +765,20 @@ fn choose(seals: &[Recipient], bodies: &[MessageBody]) -> Result<Vec<Publication
     bodies.iter().map(|b| seal_for(seals, b).map(PublicationMode::Sealed)).collect()
 }
 
-/// LEZ v0.4.1's fee for a private transaction at base fees (exec, stor): its effect cycles and
-/// its charged bytes, measured on an unproven run whose fee is zero (the amount is fixed-width, so
-/// the size does not depend on it), each signer's witness at its full size and the proof at LEZ's
-/// fixed size, as LEZ's wallet measures it.
+/// What LEZ v0.4.1 charges a private transaction for: its effect cycles and its charged bytes,
+/// measured on an unproven run whose in-proof fee is zero (the amount is fixed-width, so the size
+/// does not depend on it), with `declared` in the message when a public signer pays, each signer's
+/// witness at its full size and the proof at LEZ's fixed size, as LEZ's wallet measures it.
 #[allow(clippy::too_many_arguments)]
 fn measure(
     input: &ProvingInput,
     simulation: &Simulation,
     programs: &ProgramCatalog,
     nonces: &BTreeMap<AccountId, Nonce>,
-    exec: u64,
-    stor: u64,
+    declared: Option<FeeDeclaration>,
     promote: &[AccountId],
     seals: &[Recipient],
-) -> Result<u128, lee::error::LeeError> {
+) -> Result<(u64, u64), lee::error::LeeError> {
     let mut free = input.clone();
     if let Some(f) = free.fee.as_mut() {
         f.amount = 0;
@@ -777,7 +798,8 @@ fn measure(
         |_, body: &MessageBody| promote.contains(&body.to.account_id),
         |bodies: &[MessageBody]| choose(seals, bodies),
     )?;
-    let message = PpMessage::from_circuit_output(nonces.clone(), output);
+    let mut message = PpMessage::from_circuit_output(nonces.clone(), output);
+    message.fee = declared;
     let key = SigningKeyState { key_type: lee_core::signing_key::KeyType::Schnorr, key_commitment: [0; 32] };
     let entries = nonces
         .values()
@@ -787,7 +809,7 @@ fn measure(
     let bytes = common::transaction::LeeTransaction::PrivacyPreserving(tx)
         .charged_bytes()
         .map_err(|e| lee::error::LeeError::InvalidInput(format!("measuring the transaction: {e}")))?;
-    Ok(private_reserve(cycles, bytes, exec, stor))
+    Ok((cycles, bytes))
 }
 
 /// Whether a witness entry's authentication data signs `message`: a BIP-340 signature by the key
@@ -855,9 +877,10 @@ pub fn private_reserve(effect_cycles: u64, charged_bytes: u64, next_exec_ceiling
     fee_core::assess::private_fee_required(effect_cycles, charged_bytes, next_exec_ceiling, next_stor_ceiling)
 }
 
-/// The charged size a private lez-msig transaction stays under (LEZ's fixed proof size and the
-/// rest, measured at about 12 KB with two private payees and four deposit claims): what a fee
-/// account is judged against before any transaction is built (D17's `low` and `covers`).
+/// The charged size a private lez-msig transaction stays under: LEZ's fixed proof size and 16 KiB
+/// for the rest (3 to 7 KB measured on a local v0.4.1 zone: a Create, a deposit, a payment; each
+/// private action's note is padded to 1 KiB, at most 8 of them). What a fee account is judged
+/// against before any transaction is built (D17's `low` and `covers`), and `fee-too-low`'s bound.
 pub const PRIVATE_TX_BYTES_BOUND: u64 = fee_core::market::PROOF_BYTES + 16_384;
 
 /// The native balance's actor state as a public account holds it (a payee's, the fee inbox's).
