@@ -24,7 +24,7 @@ The R&D Program team reviews the program before the external audit.
 
 | Milestone | Built | Left | Issues |
 |---|---|---|---|
-| M1 The multisig on LEZ 0.4 | Most of it: both postures on the 0.4 devnet with real proving, from Muster's UI; a private Call from the room; the fee balance; private by default; windows to the minute; rotation on removal (D19), in the program and from the room | Benchmarking D19's rotation and running the private posture on the v0.4.1 testnet, where the program is deployed (2026-12-07); a laptop benchmark; the dogfood journey | exo-3dc, exo-0d3.15, exo-d4b, exo-30b |
+| M1 The multisig on LEZ 0.4 | Most of it: both postures on the 0.4 devnet with real proving, from Muster's UI; a private Call from the room; the fee balance; private by default; windows to the minute; rotation on removal (D19), in the program and from the room | Releasing the v0.4.1 prover; a rotation on the v0.4.1 testnet, where the program is deployed and both postures passed (2026-12-07); a laptop benchmark; the dogfood journey | exo-3dc, exo-0d3.15, exo-d4b, exo-30b |
 | M2 The program stands alone | The signing spec; key-free public-posture operations in the module and CLI | The full module API for both postures, a CLI over `logoscore`, the integration guide, Ed25519 members if needed | exo-dbd3, exo-c3b, exo-0d3.20 |
 | M3 Decode, disclose, document | Decode-before-sign for the multisig's own actions; the guarantees page (U.5, Privacy 3, S.7) | The registry and arbitrary targets, the disclosure tiers, the mini-app view, the README and designs, a pilot | exo-ac1, exo-4cd4, exo-93b, exo-421c |
 | M4 The chat binding and the IDL | Deliberation in a `chat_module` group that follows the members; the IDL through SPEL; CI on a 0.4 zone | The full binding | exo-13f |
@@ -92,9 +92,10 @@ is the security release that followed an outside review of 0.4.0.
   §13–§14 run it on a local v0.4 zone, in CI. Left:
   - releasing `lez_msig_v04_module` 0.3.0, and pointing `lez-msig-program` at the program, deployed
     immutable on the v0.4.1 testnet on 2026-12-07 (`lez04/artifacts/msig.bin`, rotation included) at
-    `7K9JNgKtJgGng5Ru9LnmiuTk7FmQUYYJVBXsdBtDA96o`; its public posture passed there
-    (`live_public04`), its private posture has not run there yet;
-  - a real-proving benchmark of the fee sweep, the rotation and a sweep;
+    `7K9JNgKtJgGng5Ru9LnmiuTk7FmQUYYJVBXsdBtDA96o`; both postures passed there
+    (`live_public04`, `live_private04` with real proofs), a rotation has not run there yet;
+  - ~~a real-proving benchmark of the fee sweep, the rotation and a sweep~~ done 2026-12-07
+    (`programs/lez-msig/BENCHMARKS.md`);
   - **the funder (funded 2026-12-07):** the v0.4.1 network is the LEZ **testnet** (`https://testnet.lez.logos.co`,
     L1 deposit channel `0404…04`); the rc3 devnet (`46.225.45.199`) is not the target. Its
     funder is `Public/9VrtHrEFgAgMYeNsAovyVtEVTD5mz7ymLexv7svZ9GFS` (initial key
@@ -209,7 +210,7 @@ follows M1 and M2.
 | P.2 cost against M, M ≥ 5 viable | ✅ | about 11.5 s per approval on 0.4 |
 | S.1 LEZ, private accounts | ✅ | |
 | S.2 the room on `chat_module` | ↪ | deliberation ✅ (#388); full binding exo-13f (M4) |
-| S.3/S.4 testnet 0.4, deployed | ⏳ | both postures ran on the 0.4.0-rc3 devnet (reset since); ported to v0.4.1 and green on a local v0.4.1 zone, deployed on the v0.4.1 testnet (2026-12-07), where the public posture passed; the private one has not run there yet |
+| S.3/S.4 testnet 0.4, deployed | ⏳ | both postures ran on the 0.4.0-rc3 devnet (reset since); ported to v0.4.1 and green on a local v0.4.1 zone, deployed on the v0.4.1 testnet (2026-12-07), where both postures passed |
 | S.5/S.6 e2e in CI, green | ✅ | local v0.3 and v0.4 zones in CI (#405) |
 | S.7 a test per hard requirement | 🟡 | the map ✅ (`lez-msig-guarantees.md` §3); some requirements still have no test |
 | S.8–S.10 README, API, CLI docs | 🟡 | exo-05d (M3), exo-c3b (M2) |

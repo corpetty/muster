@@ -251,4 +251,10 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
     MSIG_LIVE_MAX_FEE=8000000 MSIG_LIVE_FUND=16000000 MSIG_LIVE_WAIT_S=1800` and
     `MUSTER_LEZ_VERSION=v0.4.1` (so the test's funder is the v0.4.1 one): Create paid 948,297, an
     Execute refused below threshold 5,606,992 (the whole limit), a 2-of-3 payment 4,631,384. The
-    throwaway payer kept the 4,813,327 left over. The private posture has not run there yet.
+    throwaway payer kept the 4,813,327 left over.
+    `live_private04` passed there too, in 988 s with real proofs that name no program (D18): a top-up
+    proved in 81.4 s, Create in 162.7 s, a deposit in 139.3 s and a 2-of-3 payment in 213.2 s, the
+    last three paying 5,749,713, 5,754,474 and 5,751,801 from the group's fee account. One approval was
+    refused while proving, and nothing was sent. The run took 35,075,939 from the funder. (These
+    proofs ran with debug assertions on; `BENCHMARKS.md` has the plain release build's times.)
+    Rotation has not run there yet.
