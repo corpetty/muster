@@ -247,3 +247,8 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
     after about 7 minutes as configured (`seq_tx_poll_max_blocks` polls of `seq_poll_timeout`) and
     cannot resume a partial upload, so the funder's `wallet_config.json` was set to 61 polls, about
     30 minutes.
+    `live_public04` passed against it the same day, in 412 s, with `MSIG_LIVE_GAS=700000
+    MSIG_LIVE_MAX_FEE=8000000 MSIG_LIVE_FUND=16000000 MSIG_LIVE_WAIT_S=1800` and
+    `MUSTER_LEZ_VERSION=v0.4.1` (so the test's funder is the v0.4.1 one): Create paid 948,297, an
+    Execute refused below threshold 5,606,992 (the whole limit), a 2-of-3 payment 4,631,384. The
+    throwaway payer kept the 4,813,327 left over. The private posture has not run there yet.

@@ -17,7 +17,8 @@ LEZ v0.3 and v0.4 cannot share one dependency graph. The rules are the same `../
 - `artifacts/msig.bin`: the ONE v0.4 guest (D20 since LEZ v0.4.1): the current core and adapter, D19's
   in-program rotation included (exo-3dc), image id
   `c0ee6351f3d53513a6ee5d31a1a4184e7ab6e06132df5b2bed752c06e11b888f`, embedded by `methods/build.rs`;
-  `MSIG_BUILD_GUEST=1` rebuilds it. Not deployed outside local zones yet. The rc3 line's two guests
+  `MSIG_BUILD_GUEST=1` rebuilds it. Deployed immutable on the LEZ testnet
+  (v0.4.1) on 2026-12-07 at `7K9JNgKtJgGng5Ru9LnmiuTk7FmQUYYJVBXsdBtDA96o` (labbook §30). The rc3 line's two guests
   (the devnet's deployed program, which predated rotation, and `msig-next.bin`) are gone: both had to
   be rebuilt, and the devnet that ran the first was reset. The executor (`host/src/exec.rs`, so
   `msig_exec04` and the module) proves only for this image; a program whose loader header on the zone
