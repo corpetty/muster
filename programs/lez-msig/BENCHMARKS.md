@@ -17,12 +17,35 @@ the local CPU prover):
 
 Every transaction below was accepted by the state machine.
 
+## 2026-12-07: LEZ v0.4.1, with D19's rotation, the same machine
+
+`cargo run --release -p msig_host04 --bin msig_bench04 -- rotate 2 5` in `lez04`: risc0-zkvm 3.1.0, the
+guest deployed on the LEZ testnet (image `c0ee6351…888f`), on LEE's own v0.4.1 state. `rotate` gives
+each multisig max(M + 1, 3) members, so one can leave. Every transaction was accepted.
+
+| step | M = 2: prove (s) | M = 5: prove (s) | tx size (bytes) |
+|---|---|---|---|
+| top-up of the fee account (public → private) | 59.6 | 59.1 | 225,981 |
+| create (3 members; 6 members) | 119.8 | 121.1 | 229,124 |
+| deposit (public → the vault) | 104.0 | 102.8 | 229,621 |
+| **execute: pay, M signatures** | **146.2** | **173.0** | 229,356 |
+| fee sweep (the old fee account → the successor's) | 102.6 | 104.2 | 227,772 |
+| **rotate: remove a member, M signatures** | **259.4** | **307.3** | 232,606 |
+| late deposit (public → the retired vault) | 103.8 | 102.5 | 229,621 |
+| sweep (the retired vault → the successor) | 170.4 | 171.8 | 231,340 |
+
+- **Removing a member takes two proofs, the fee sweep and the rotation:** about 6 minutes at M = 2 and
+  7 at M = 5. A late deposit's sweep takes about 3 minutes, whatever M.
+- **v0.4.1 proves faster than rc3 did:** a 5-signature payment in 173.0 s against 234.8 s (6 members
+  here, 5 there), a deposit in about 103 s against 169 s. risc0, LEZ and the guest all changed, so this
+  run does not say which made the difference.
+- Peak resident memory: 9.9 GB. The whole run took 37 min.
+
 ## 2026-11-20: LEZ v0.4.0-rc3, the same machine (AMD EPYC 7C13, 64 cores, 503 GB)
 
 > These figures are **LEZ v0.4.0-rc3's** (risc0-zkvm 3.0.5, the rc3 guest). The v0.4 line moved to
 > LEZ v0.4.1 on 2026-12-04 (risc0-zkvm 3.1.0, a new guest, a top-up whose fee its depositor pays
-> publicly, private fees priced by size); they were not re-measured. `msig_bench04` runs on v0.4.1
-> unchanged in shape. On a local v0.4.1 zone with dev-mode receipts each private step's fee came to
+> publicly, private fees priced by size); the 2026-12-07 run above re-measured M = 2 and 5 there. On a local v0.4.1 zone with dev-mode receipts each private step's fee came to
 > about 5.75M at base-fee ceilings 9/9 (`docs/labbook/lez-v04-port.md` §24).
 
 `cargo run --release -p msig_host04 --bin msig_bench04 -- 1 3 5 10` in `lez04`. On v0.4 every private
