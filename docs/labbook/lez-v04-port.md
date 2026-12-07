@@ -258,3 +258,10 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
     refused while proving, and nothing was sent. The run took 35,075,939 from the funder. (These
     proofs ran with debug assertions on; `BENCHMARKS.md` has the plain release build's times.)
     Rotation has not run there yet.
+31. **The module's link met two GMPs** (2026-12-07). `lez_msig_v04_module` 0.3.0 compiled, then the
+    plugin's link failed: "multiple definition of `__gmp_exception'", both in the one staticlib. It
+    holds five static GMPs, 6.2.1 in each of LEZ's four circuit libraries and 6.3.0 in rapidsnark's.
+    6.3.0's `realloc.o` needs `__gmp_overflow_in_mpz`, which only 6.3.0's `errno.o` defines, so the
+    linker takes that one beside the 6.2.1 one it already has. The flake's `oneGmpErrnoHook` keeps
+    6.3.0's `errno.o` alone, and refuses an archive that no longer looks like this. The port's CI did
+    not see it: it builds the host and `msig_exec04` with cargo, and no job builds the module package.
