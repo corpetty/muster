@@ -237,3 +237,13 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
       part is the native program's);
     - an installed 0.2.x prover (rc3's) passed the fit check by its line. The v0.4 prover now reports
       its version, and Muster takes it only at 0.3.x.
+30. **On the testnet** (2026-12-07), `artifacts/msig.bin` deployed immutable at
+    `7K9JNgKtJgGng5Ru9LnmiuTk7FmQUYYJVBXsdBtDA96o` (hex
+    `5dcbf5e00a19ce528bb84a5cb1448b5a11695379cc2b2b4eb9a789b7d52daff8`), five segments and a header
+    in blocks 8768–8776, for 10,044,376 base units at base fees of 8. The header read back names
+    image `c0ee6351…888f` and the immutable flag. Checked first: `r0vm --id` of the artifact, and of
+    LEZ v0.4.1's `privacy_preserving_circuit.bin` against the testnet's `getProgramIds`, both equal.
+    Blocks can come more than three minutes apart there. The wallet CLI gives up on a transaction
+    after about 7 minutes as configured (`seq_tx_poll_max_blocks` polls of `seq_poll_timeout`) and
+    cannot resume a partial upload, so the funder's `wallet_config.json` was set to 61 polls, about
+    30 minutes.
