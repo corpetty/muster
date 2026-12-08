@@ -74,6 +74,8 @@ import ../src/transport/chat_groups_lp
 import ../src/coordination/member_accounts   # a member's own accounts, disclosed to the room (exo-1f9)
 import ../src/crypto/account_labels          # …and the keystore labels they live under
 import ../src/wallet/lez_msig_private  # its private posture (exo-efa)
+import ../src/wallet/lez_pay             # paying another member's funding code (exo-dc66)
+import ../src/lez/funding_code
 import ../src/lez/msig_gas             # …whose fee account pays each private transaction (exo-8ef)
 import ../src/wallet/msig_prover       # …proved by the lez_msig_module
 import ../src/wallet/msig_prover_lp    # …over lp_*
@@ -5926,6 +5928,10 @@ proc musterLezPending(): string =
                 "since": int64(p.started), "room": (if p.session == gSession: "this" else: "another")}
   $(%*{"pending": pend, "recent": gLezRecent})
 
+var gLezPaid: LezPayment            ## this member's last lez_pay, until the next (exo-dc66)
+var gLezPaidOn = ""                 ## the sequencer it went to
+var gLezPaidLanded = false
+
 proc musterLezMemberAccount(index: string): string =
   ## One of this instance's LEZ member accounts; empty index = the first still fresh. On a LEZ
   ## v0.4.1 zone (one that answers getZoneId) the account is the one MsigLive.payer() pays from:
@@ -5943,6 +5949,25 @@ proc musterLezMemberAccount(index: string): string =
     # the admitting key too: LEZ v0.4 admits a fresh account only by it, so its first funder needs it
     %*{"index": i, "account": lezHx(id), "base58": accountIdToBase58(id), "key": lezHx(key), "fresh": fresh,
        "line": line}
+  proc paying(i: int): JsonNode =
+    ## What an account one pays from shows: its balance, its funding code, its last payment (exo-dc66).
+    result = entry(i, newJNull())
+    let (id, key) = memberAccountOn(ks, lezMemberLabel(i), line)
+    if line == LineV04: result["fundingCode"] = %fundingCode(key)
+    try:
+      if line == LineV04:
+        let a = rpc.getAccount04(id)
+        result["fresh"] = %a.fresh()
+        result["balance"] = % $a.balance
+      else:
+        let a = rpc.getAccount(id)
+        result["fresh"] = %(a.owner.len == 0 and a.data.len == 0 and a.nonce.isZero)
+        result["balance"] = % $a.balance
+      if i == 0 and gLezPaid.ok and gLezPaidOn == gLezRpc:
+        if not gLezPaidLanded: gLezPaidLanded = rpc.landed(gLezPaid)
+        result["lastPayment"] = %*{"to": accountIdToBase58(gLezPaid.payee), "amount": $gLezPaid.amount,
+                                   "tx": gLezPaid.hash, "landed": gLezPaidLanded}
+    except CatchableError: discard         # the chain did not answer: the code is still right
   proc isFresh(rpc: LezRpc, i: int): bool =
     let id = memberAccountOn(ks, lezMemberLabel(i), line).id
     if line == LineV04: return rpc.getAccount04(id).fresh()
@@ -5953,16 +5978,24 @@ proc musterLezMemberAccount(index: string): string =
     try: i = parseInt(index.strip())
     except ValueError: return $(%*{"error": "index is a whole number 0-" & $(LezMemberSlots - 1)})
     if i < 0 or i >= LezMemberSlots: return $(%*{"error": "index is a whole number 0-" & $(LezMemberSlots - 1)})
-    var fresh = newJNull()
-    try: fresh = %rpc.isFresh(i)
-    except CatchableError: discard
-    return $entry(i, fresh)
+    return $paying(i)
   try:
     for i in 0 ..< LezMemberSlots:
       if rpc.isFresh(i): return $entry(i, %true)
     $(%*{"error": "all " & $LezMemberSlots & " of your LEZ member accounts are in use"})
   except CatchableError as e:
     $(%*{"error": "sequencer-unreachable", "detail": e.msg})
+
+proc musterLezPay(funding_code, amount: string): string =
+  ## Native LEZ from this member's own account to another's funding code (wallet/lez_pay.nim).
+  var n: UInt128
+  try: n = parse(amount.strip(), UInt128)
+  except CatchableError: return $(%*{"error": "bad-amount", "detail": "base units, a whole number"})
+  if n.isZero: return $(%*{"error": "bad-amount", "detail": "more than zero"})
+  let p = payFundingCode(newLezRpc(gLezRpc), moduleKeystore(), lezMemberLabel(0), funding_code, n)
+  if not p.ok: return $(%*{"error": "refused", "detail": p.error})
+  (gLezPaid, gLezPaidOn, gLezPaidLanded) = (p, gLezRpc, false)
+  $(%*{"tx": p.hash, "to": accountIdToBase58(p.payee), "amount": $n})
 
 proc musterLezMultisigCreate(threshold, members: string): string =
   ## Create a k-of-n LEZ multisig on chain; the result is ready to disclose.

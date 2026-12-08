@@ -71,6 +71,12 @@ Item {
     property var lezMsigPropose: ({})
     property var lezMsigFund: ({})
     property var lezMsigTopup: ({})
+    // this member's LEZ account and the last payment from it (LezFunding.qml, exo-dc66)
+    property var lezPayer: ({})
+    property var lezPay: ({})
+    signal lezPayerRequested()
+    signal lezFundingPosted(string code)
+    signal lezPayRequested(string code, string amount)
     property var lezMsigRecover: ({})
     property var lezMsigState: ({})
     signal lezMsigOpenRequested(string specJson)
@@ -1131,6 +1137,18 @@ Item {
                 font.pixelSize: MusterStyle.caption
                 wrapMode: Text.WordWrap
             }
+        }
+
+        LezFunding {
+            objectName: "lezFunding"
+            Layout.fillWidth: true
+            payer: acc.lezPayer
+            payment: acc.lezPay
+            lezText: acc.lezText
+            lezBase: acc.lezBase
+            onLoadRequested: acc.lezPayerRequested()
+            onPostRequested: function (text) { acc.lezFundingPosted(text); }
+            onPayRequested: function (code, amount) { acc.lezPayRequested(code, amount); }
         }
 
         // ── lez-msig (exo-0d3, docs/design/lez-msig.md) ──

@@ -1251,6 +1251,23 @@ void MusterUiBackend::lezMsigTopup(const QString &account, const QString &amount
     loadLezMsig();
 }
 
+void MusterUiBackend::loadLezPayer()
+{
+    // lez_member_account(0) → the account this member pays a LEZ multisig's costs from, with its
+    // balance, its funding code and where its last payment stands.
+    setLezPayerJson(asObjectJson(modules().muster_module.lez_member_account(QStringLiteral("0")), "error"));
+}
+
+void MusterUiBackend::lezPay(const QString &fundingCode, const QString &amount)
+{
+    // lez_pay → {tx, to, amount}, or {error, detail}: sent, not awaited; the payer's lastPayment
+    // says when the payee holds it.
+    const QString r = modules().muster_module.lez_pay(fundingCode.trimmed(), amount.trimmed());
+    qInfo() << "[muster_ui] lez_pay" << amount << "->" << r;
+    setLezPayJson(asObjectJson(r, "error"));
+    loadLezPayer();
+}
+
 void MusterUiBackend::lezMsigRecover(const QString &account)
 {
     // lez_msig_recover → {job}, or {error, detail}: the module reads the newest note from

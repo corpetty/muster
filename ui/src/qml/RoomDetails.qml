@@ -168,6 +168,13 @@ Rectangle {
                     lezMsigState: details.room.lezMsigState
                     lezMsigFund: details.room.lezMsigFund
                     lezMsigTopup: details.room.lezMsigTopup
+                    lezPayer: details.room.lezPayer
+                    lezPay: details.room.lezPay
+                    onLezPayerRequested: if (details.room.backend) details.room.backend.loadLezPayer()
+                    onLezFundingPosted: function (code) {
+                        if (details.room.backend) details.room.backend.postMessage(qsTr("My LEZ funding code: %1").arg(code));
+                    }
+                    onLezPayRequested: function (code, amount) { if (details.room.backend) details.room.backend.lezPay(code, amount); }
                     lezMsigRecover: details.room.lezMsigRecover
                     memberAccounts: details.room.memberAccounts
                     discloseAccount: details.room.discloseAccount
