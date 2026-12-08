@@ -35,8 +35,8 @@ a public transaction naming its member.
 - **Rules in a core crate.** `msig_core` holds every rule and depends on no LEZ crate. Thin
   adapters map it onto a runtime: v0.3's `run_program(plan, apply)` (`programs/lez-msig`), and
   v0.4's transactional actors in their own workspace (`programs/lez-msig/lez04`, D13). Both are
-  built; the v0.4 one targets LEZ v0.4.1 and runs on local v0.4.1 zones (its 0.4.0-rc3 build ran on
-  the rc3 devnet, since reset).
+  built; the v0.4 one targets LEZ v0.4.1 and is on the public testnet since 2026-12-07 (its 0.4.0-rc3
+  build ran on the rc3 devnet, since reset).
 
 ## 2. The account
 
@@ -299,7 +299,8 @@ onto signatures instead of seats.
 `forward`; `core/tests/rotation.rs`). The v0.4 guest and host are in `lez04` (`rotate_tx`, `sweep_tx`,
 `fee_sweep_tx`; `host/tests/v04_rotation.rs`, on LEE's own state with dev-mode proofs). On the rc3
 line the guest was `lez04/artifacts/msig-next.bin`, never deployed; since LEZ v0.4.1 it is the one
-guest, `lez04/artifacts/msig.bin` (D20), deployed on local zones only.
+guest, `lez04/artifacts/msig.bin` (D20), on the public testnet since 2026-12-07; a rotation has run on
+local zones only.
 
 **Built (the room, 2026-12-01).** `coordination/msig_rotation.nim`, the prover's `feeSweep`, `rotate` and
 `sweep` modes (`lez_msig_v04_module` 0.2.1), and "Remove (rotates the multisig)" in the room. Shown on a
@@ -665,6 +666,8 @@ The `ConversationCrypto` seam is where a chat-module binding goes once chat ship
 - A private payment carrying M approvals proves in about **111 s + 12.0 s · M** on v0.3
   (2026-11-19) and **182 s + 11.5 s · M** on v0.4 (2026-11-20). On v0.4 the extra base is the
   fee account's witness (D17).
+- Those v0.4 figures are 0.4.0-rc3's. On v0.4.1 (2026-12-07) a payment proves in 146 s at M = 2 and 173 s at
+  M = 5, and a rotation in 259 s and 307 s, after a fee sweep of about 103 s.
 - The transaction is about 228 KB on v0.3 and 229–238 KB on v0.4, flat in M.
 - On v0.4 a private transaction's fee is flat in M too: about 5.07M at base fee 8.
 - RISC Zero's accelerated k256 is 2.9× faster than stock (439 s for one signature, unaccelerated).

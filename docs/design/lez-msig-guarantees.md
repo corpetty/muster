@@ -287,12 +287,12 @@ numbered sections in each file's header (`§n`).
 | **P.2** | Cost as a function of M; M ≥ 5 viable | the same harnesses, at M = 1, 3, 5, 10 (`BENCHMARKS.md`) | — |
 | **S.1** | LEZ private accounts | as F.10 (private) | — |
 | **S.2** | The room on the chat module | `msig_chat_test` §1–7 (deliberation, on a fake module) | The full binding: exo-13f |
-| **S.3, S.4** | Compatible with, and deployed on, testnet 0.4 | `live_public04.rs`, `live_private04.rs` passed on the 0.4.0-rc3 devnet (`docs/labbook/lez-v04-port.md`); ported to LEZ v0.4.1 (2026-12-04) and green on a local v0.4.1 zone; in CI on a local v0.4.1 zone (`lez-msig-v04`) | Deployed on no v0.4.1 network yet (the rc3 devnet was reset): a deploy needs funds and a go-ahead |
+| **S.3, S.4** | Compatible with, and deployed on, testnet 0.4 | `live_public04.rs`, `live_private04.rs` passed on the 0.4.0-rc3 devnet (`docs/labbook/lez-v04-port.md`); and, ported to LEZ v0.4.1, on the public testnet (2026-12-07, labbook §30), where the program is deployed immutable; in CI on a local v0.4.1 zone (`lez-msig-v04`) | A rotation has not run on the testnet (exo-d4b) |
 | **S.5, S.6** | End-to-end tests against a standalone sequencer, in CI, green | `.github/workflows/lez-e2e.yml`: `live_public`, `live_private`, `lez_msig_live_e2e` on a v0.3 zone; and on a v0.4 zone, the `lez-msig-v04` job (#405) | Both green on `main` |
 | **S.7** | A test per hard requirement | this section | The rows marked none |
 | **S.8** | A README | `programs/lez-msig/README.md` | Documentation, not tested |
 | **S.9, S.10** | API and CLI docs | `docs/design/lez-msig-signing.md`; the README's "Use it without Muster" | The full guides: exo-c3b |
-| **S.11** | Designs for the mini-app | **none** | exo-05d (M3) |
+| **S.11** | Designs for the mini-app | **none** | exo-0d3.45 (M3) |
 | **S.12** | The team's own catalogue | `catalog/index.json` lists `lez_msig_module` and `lez_msig_v04_module` | No test |
 | **S.13** | Audit | **none** | exo-a80 |
 | **S.14** | Decision log | `lez-msig.md` §9, D1–D20 | Documentation |
