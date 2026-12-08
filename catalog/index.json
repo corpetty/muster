@@ -1,11 +1,98 @@
 {
   "schemaVersion": 2,
   "repositoryName": "muster",
-  "generatedAt": "2026-12-08T03:18:58Z",
+  "generatedAt": "2026-12-08T16:51:38Z",
   "packages": [
     {
       "name": "muster_module",
       "versions": [
+        {
+          "releasedAt": "2026-12-08T16:51:26Z",
+          "publisherRef": "muster_module-v0.9.1",
+          "url": "https://github.com/corpetty/muster/releases/download/muster-v0.9.1/muster_module-0.9.1.lgx",
+          "size": 30491467,
+          "sha256": "302c6a8b16a3931e76b2e504dc1d85fed2a484cec47224b8f6e702b4bfceb6dd",
+          "rootHash": "8f1b107ca0b6885646e3552f01e1deb4b5433fde87a68f472e2e338297e00e5b",
+          "manifest": {
+            "author": "Muster",
+            "category": "general",
+            "dependencies": [
+              {
+                "name": "delivery_module",
+                "version": ">=0.4.0"
+              },
+              {
+                "name": "lez_core",
+                "version": "~0.8.0"
+              },
+              {
+                "name": "keystore_module",
+                "version": "~0.2.0"
+              },
+              {
+                "name": "eth_rpc_module",
+                "version": "~0.2.0"
+              },
+              {
+                "name": "tx_sender_module",
+                "version": "~0.2.0"
+              },
+              {
+                "name": "signer_manager_module",
+                "version": "~0.2.0"
+              }
+            ],
+            "description": "Muster's core: people agree on a transaction inside an end-to-end encrypted room, then each part settles on its own chain. It keeps the room's log and keys, re-derives what it signs, and asks the platform's wallets to sign and send.",
+            "display_name": "Muster Module",
+            "hashes": {
+              "assets": "0807862801e3eae470e25155b79c27566d10e2bc15ee64214f0d6042c540b918",
+              "root": "8f1b107ca0b6885646e3552f01e1deb4b5433fde87a68f472e2e338297e00e5b",
+              "variants": "6bbf025fd57f2d37d291140a2ede169bd55af93e97dc68afa07034e45ba89a51",
+              "variants/darwin-arm64": "8a07c2fca6b08f391e9c482d058fce7124fb29ad561233e2f831b42cb1eb9004",
+              "variants/linux-amd64": "c0e8bdaf4d7ecec379286eba9f48e9ff6d26d4d358a18b2d68c267d8677246ec",
+              "variants/linux-arm64": "3bc3819ee85df282e0816991a2ab40a479bb90d3c958d4c6f79190fd713a0b16"
+            },
+            "icon": "",
+            "main": {
+              "darwin-arm64": "muster_module_plugin.dylib",
+              "linux-amd64": "muster_module_plugin.so",
+              "linux-arm64": "muster_module_plugin.so"
+            },
+            "manifestVersion": "0.7.0",
+            "name": "muster_module",
+            "optional_dependencies": [
+              {
+                "name": "monero_wallet_backend",
+                "version": "~0.2.0"
+              },
+              {
+                "name": "modules_state",
+                "version": "~0.1.0"
+              },
+              {
+                "name": "storage_module",
+                "version": ">=3.0.2 <4.0.0"
+              },
+              {
+                "name": "chat_module",
+                "version": ">=0.4.0"
+              },
+              {
+                "name": "lez_msig_module",
+                "version": "~0.1.0"
+              },
+              {
+                "name": "lez_msig_v04_module",
+                "version": "~0.3.0"
+              }
+            ],
+            "type": "core",
+            "version": "0.9.1"
+          },
+          "urls": [
+            "https://github.com/corpetty/muster/releases/download/muster-v0.9.1/muster_module-0.9.1.lgx"
+          ]
+        },
         {
           "releasedAt": "2026-12-08T03:18:47Z",
           "publisherRef": "muster_module-v0.9.0",
@@ -1107,6 +1194,90 @@
     {
       "name": "muster_ui",
       "versions": [
+        {
+          "releasedAt": "2026-12-08T16:51:26Z",
+          "publisherRef": "muster_ui-v0.9.1",
+          "url": "https://github.com/corpetty/muster/releases/download/muster-v0.9.1/muster_ui-0.9.1.lgx",
+          "size": 15620243,
+          "sha256": "9e43e92bf3a1c17dd7efd58bb29d4bdcaac738ac1353d669d03c0dce7bfb865a",
+          "rootHash": "06792fc53279f522773a04c17a48dbe6b7053edecaffd7c90f197ebc437aacbd",
+          "manifest": {
+            "author": "",
+            "backend": "muster_ui_backend",
+            "category": "general",
+            "dependencies": [
+              {
+                "name": "muster_module",
+                "version": "~0.9.1"
+              },
+              {
+                "name": "delivery_module",
+                "version": ">=0.4.0"
+              },
+              {
+                "name": "lez_core",
+                "version": "~0.8.0"
+              },
+              {
+                "name": "keystore_module",
+                "version": "~0.2.0"
+              },
+              {
+                "name": "eth_rpc_module",
+                "version": "~0.2.0"
+              },
+              {
+                "name": "tx_sender_module",
+                "version": "~0.2.0"
+              },
+              {
+                "name": "signer_manager_module",
+                "version": "~0.2.0"
+              },
+              {
+                "name": "fee_module",
+                "version": "~0.2.0"
+              }
+            ],
+            "description": "Muster: rooms where people agree on a payment, a bill split or a decision together, then settle it. Every card shows what is needed, who can see what, and what you are signing.",
+            "display_name": "Muster",
+            "hashes": {
+              "assets": "f3b63136c98be6ad6b249d4397f5a92b8a09aa8118b44a9a59029d14c2f10d1f",
+              "root": "06792fc53279f522773a04c17a48dbe6b7053edecaffd7c90f197ebc437aacbd",
+              "variants": "d869399c0f165d4e85b294e7413ab58fe1bfc54df9b72ef9a69e45245eba2dbe",
+              "variants/darwin-arm64": "8ddc0e47cd8455413260c21f0a8c88952cba2015986b3c8a171d21f0194553c2",
+              "variants/linux-amd64": "1a0d7af3c5f20aef50e55c5633dc6b630393b2376267572ef8ff1442374f306b",
+              "variants/linux-arm64": "368974a4af653f39a1c4ce2221ca7fa278b34da8c1e7fe17164b4a2b54e42212"
+            },
+            "icon": "assets/icon.png",
+            "interface_dependencies": [
+              "intents"
+            ],
+            "main": {
+              "darwin-arm64": "muster_ui_backend_plugin.dylib",
+              "linux-amd64": "muster_ui_backend_plugin.so",
+              "linux-arm64": "muster_ui_backend_plugin.so"
+            },
+            "manifestVersion": "0.7.0",
+            "name": "muster_ui",
+            "provides": [
+              {
+                "intent": "coordinate.request"
+              }
+            ],
+            "type": "ui_qml",
+            "version": "0.9.1",
+            "view": "qml/Main.qml"
+          },
+          "icon": {
+            "path": "icons/91c3f5c9ae2be8b34efb9de6397257b2442b6bb9887ab2c0c61031a3f9156873.png",
+            "sha256": "91c3f5c9ae2be8b34efb9de6397257b2442b6bb9887ab2c0c61031a3f9156873",
+            "size": 4676
+          },
+          "urls": [
+            "https://github.com/corpetty/muster/releases/download/muster-v0.9.1/muster_ui-0.9.1.lgx"
+          ]
+        },
         {
           "releasedAt": "2026-12-08T03:18:47Z",
           "publisherRef": "muster_ui-v0.9.0",
