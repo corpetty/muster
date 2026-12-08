@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A PRIVATE lez-msig on LEZ v0.4 through the real UI binary (exo-05f, exo-cc7): two offscreen
-# runners in one room, the prover lez_msig_module 0.2.0 in the runner's module set, the program
-# deployed immutable on a local LEZ v0.4.0-rc3 zone. No GUI, no clicks: the backend's autopilot
+# runners in one room, the prover lez_msig_v04_module 0.3.0 in the runner's module set, the program
+# deployed immutable on a local LEZ v0.4.1 zone. No GUI, no clicks: the backend's autopilot
 # calls the slots the accounts panel and the card call.
 #   A founds the room, admits B, and once B is in opens a private 2-of-2 (MUSTER_AUTOMSIG_OPEN,
 #   MUSTER_AUTOMSIG_PRIVATE): the group secret is sealed to each member;
@@ -15,7 +15,7 @@
 # is a fresh account of the funder's wallet (funder.sh new-account), since v0.4 admits a fresh
 # public account only by its key.
 #
-#   MUSTER_LEZ_VERSION=v0.4.0-rc3 infra/lez/localnet.sh
+#   MUSTER_LEZ_VERSION=v0.4.1 infra/lez/localnet.sh
 #   make build                                            # the runner holds both provers (exo-cc7)
 #   scripts/lez-msig-private-self-test.sh
 #   MSIG_PROGRAM (skip the deploy of lez04's artifacts/msig.bin), LEZ_RPC (default
@@ -29,7 +29,7 @@ ui_require_runner
 trap ui_cleanup EXIT
 
 RPC="${LEZ_RPC:-http://127.0.0.1:3040}"
-export MUSTER_LEZ_VERSION=v0.4.0-rc3          # the funder runs the v0.4 wallet
+export MUSTER_LEZ_VERSION=v0.4.1          # the funder runs the v0.4 wallet
 FUNDER=infra/lez/funder.sh
 rpc() {  # method params-json → result JSON
   curl -s -m 10 -X POST "$RPC" -H 'content-type: application/json' \
@@ -44,7 +44,7 @@ while n: n, r = divmod(n, 58); out = a[r] + out
 print("1" * (len(raw) - len(raw.lstrip(b"\0"))) + out)
 PY
 }
-[ "$(rpc getFeeState '[]')" != null ] || { echo "no LEZ v0.4 zone at $RPC: MUSTER_LEZ_VERSION=v0.4.0-rc3 infra/lez/localnet.sh"; exit 1; }
+[ "$(rpc getFeeState '[]')" != null ] || { echo "no LEZ v0.4 zone at $RPC: MUSTER_LEZ_VERSION=v0.4.1 infra/lez/localnet.sh"; exit 1; }
 # a funded member account: enough for the top-up and the deposit; on the devnet, keep it small
 MEMBER_FUND="${MSIG_MEMBER_FUND:-1000000000}"
 
@@ -84,7 +84,7 @@ while [ $((SECONDS - T0)) -lt "$WAIT_S" ]; do
     case " $funded " in *" $who "*) continue ;; esac
     line=$(payer_of "$who")
     acct=$(echo "$line" | grep -o '"account":"[0-9a-f]\{64\}"' | head -1 | cut -d'"' -f4)
-    key=$(echo "$line" | grep -o '"key":"[0-9a-f]\{64\}"' | head -1 | cut -d'"' -f4)
+    key=$(echo "$line" | grep -oE '"key":"([0-9a-f]{66}|[0-9a-f]{64})"' | head -1 | cut -d'"' -f4)
     [ -n "$acct" ] && [ -n "$key" ] && "$FUNDER" --zone "$RPC" fund "$acct" "$MEMBER_FUND" "$key" >/dev/null &&
       funded="$funded $who" && echo "funded $who's account $acct after $((SECONDS - T0))s"
   done

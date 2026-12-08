@@ -268,3 +268,9 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
     The fixed package loads in `logoscore` 0.3.1: `health` answers 0.3.0 with image `c0ee6351…888f`, and
     `derive` against the testnet reads the same image from the deployed program, `rotates: true`. It has
     not proved a transaction as a hosted module yet.
+32. **The hosted prover on v0.4.1** (2026-12-08). `scripts/lez-msig-private-self-test.sh`, moved to
+    v0.4.1, passed in a runner built from Muster 0.9.0's tree, over `logos.dev` and a local v0.4.1 zone:
+    two runners opened a private 2-of-2, topped it up, created and funded it, approved a payment on the
+    card and settled it. 100 s with dev-mode receipts, 611 s with real proofs (`MSIG_REAL_PROOFS=1`; a
+    dev-mode zone takes real receipts too). `funder.sh new-account` reads v0.4.1's "initial key". A
+    top-up is refused unless the payer also holds its public fee's cap, about 8.05M above the amount.
