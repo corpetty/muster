@@ -281,3 +281,5 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
     `lez_pay` pays one from the member's own account: the payee's native balance declared, its key as
     admission evidence only while it is fresh. On a local zone a transfer cost 4,432 to 4,968 base units.
     Check a flow by the interface alone before releasing it.
+    On the public testnet (2026-12-08), from 0.9.1's AppImage on a fresh profile: paid by the funder from
+    its code, it paid 0.0015 LEZ back from the panel, for a fee of 4,696.
