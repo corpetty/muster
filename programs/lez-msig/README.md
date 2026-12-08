@@ -84,13 +84,14 @@ MUSTER_LEZ_VERSION=v0.4.1 infra/lez/localnet.sh                # or a v0.4 zone;
 ```
 
 The v0.4 line targets LEZ v0.4.1 since 2026-12-04: ONE guest (`lez04/artifacts/msig.bin`, image
-`c0ee6351…888f`, rotation included, D20), deployed on local zones only so far. On the LEZ 0.4.0-rc3
+`c0ee6351…888f`, rotation included, D20), deployed immutable on the public testnet on 2026-12-07 at
+`7K9JNgKtJgGng5Ru9LnmiuTk7FmQUYYJVBXsdBtDA96o`. On the LEZ 0.4.0-rc3
 devnet (`http://46.225.45.199:3040`, since reset), the rc3 program was deployed immutable at
 `2tTh5nUpBxtTAoQBCQbzmG32JGapm2KaEpH9oxktGanG`; that program and its prover (`lez_msig_v04_module`
 0.2.x) do not run on v0.4.1.
 
-On the public testnet use `infra/lez/funder.sh --zone testnet deploy …`. It needs the testnet
-funder funded, because v0.3 has no faucet. Then run the live tests against your zone:
+On the public testnet, which runs v0.4.1, use `MUSTER_LEZ_VERSION=v0.4.1 infra/lez/funder.sh --zone testnet
+deploy …`. It needs the testnet funder funded, because LEZ has no faucet. Then run the live tests against your zone:
 
 ```
 MSIG_LIVE_RPC=http://127.0.0.1:3040 MSIG_LIVE_PROGRAM=<program id hex> \
@@ -158,12 +159,12 @@ On v0.4 (`msig_exec04`, `lez_msig_v04_module`):
 ## Status
 
 Built for LEZ v0.3 and v0.4, and released with Muster since muster-v0.4.0, which ships both
-provers. Both postures ran on the LEZ 0.4.0-rc3 devnet with real proving; the v0.4 line now targets
-LEZ v0.4.1 and runs on a local v0.4.1 zone (dev-mode receipts), its prover `lez_msig_v04_module`
-0.3.0.
+provers. The v0.4 line targets LEZ v0.4.1 (`lez_msig_v04_module` 0.3.0, since muster-v0.9.0), and both
+postures passed on the public testnet with real proving. Removing a member rotates a private
+multisig (D19); that has run on local zones, not yet on the testnet.
 
 Still to come, per the accepted proposal:
-- rotation on removal (D19);
+- the dogfood journey on the testnet, with its first rotation (M1);
 - the full module and CLI for both lines (M2);
 - the target registry, disclosure tiers and docs (M3);
 - the audit (M5).
