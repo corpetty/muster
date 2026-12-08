@@ -1901,8 +1901,11 @@ void MusterUiBackend::onContextReady()
                         if (it.value("effect").toObject().value("effect").toString() != "lez-msig") continue;
                         const QString id = it.value("id").toString();
                         if (msigApprove && !it.value("approvedByMe").toBool() && !msigApproved.contains(id)) {
-                            msigApproved.insert(id);
                             contributeInRoom(id, QString(), QString());
+                            // a refusal is tried again next tick, as a person would: the proposal can
+                            // arrive a moment before its context ("no-context")
+                            if (QJsonDocument::fromJson(contributeJson().toUtf8()).object().value("ok").toBool())
+                                msigApproved.insert(id);
                             qInfo().noquote() << "[muster_ui] MSIG approved" << id << "->" << contributeJson();
                         }
                         if (msigSettle && it.value("state").toString() == "executable" && !msigSettled.contains(id)) {
