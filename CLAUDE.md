@@ -185,9 +185,9 @@ muster-v0.4.0 also carries a copy of risc0's recursion circuit, which the prover
   - private by default, and validity windows rounded to the minute (#407);
   - `docs/design/lez-msig-guarantees.md`: who sees what, the cross-layer correlations, the requirement-to-test map (#402);
   - D19 from the room (#409): removing a member from a private v0.4 multisig rotates it; the prover (`lez_msig_v04_module` 0.2.1) embeds both guests and picks by the image the zone names (D20).
-- **Ported to LEZ v0.4.1** (2026-12-04, the line lez_core 0.8.0 and `localnet.sh` run): the v0.4 line's pins, lockfiles seeded from LEZ v0.4.1's (risc0 3.1.0); public keys that rotate per nonce, signatures bound to the zone and the next key, actors with an authority, private fees priced by size; ONE guest, rotation included, image `c0ee6351…888f` (D20 revised: the rc3 deployed program and its `msig-next.bin` are gone); `lez_msig_v04_module` 0.3.0 (Muster's range `~0.3.0`); msig_core unchanged. Green on a local v0.4.1 zone: the LEE-state tests, `live_*04`, `lez_msig_private_e2e` §1–§14. Not deployed beyond local zones (`docs/labbook/lez-v04-port.md` §21–§28).
+- **Ported to LEZ v0.4.1** (2026-12-04, the line lez_core 0.8.0 and `localnet.sh` run): the v0.4 line's pins, lockfiles seeded from LEZ v0.4.1's (risc0 3.1.0); public keys that rotate per nonce, signatures bound to the zone and the next key, actors with an authority, private fees priced by size; ONE guest, rotation included, image `c0ee6351…888f` (D20 revised: the rc3 deployed program and its `msig-next.bin` are gone); `lez_msig_v04_module` 0.3.0 (Muster's range `~0.3.0`); msig_core unchanged. Green on a local v0.4.1 zone: the LEE-state tests, `live_*04`, `lez_msig_private_e2e` §1–§14. Deployed immutable on the LEZ testnet on 2026-12-07 at `7K9JNgKtJgGng5Ru9LnmiuTk7FmQUYYJVBXsdBtDA96o`, where `live_public04` and `live_private04` (real proofs) passed (`docs/labbook/lez-v04-port.md` §21–§30).
 - **Left**, per the proposal:
-  - deploying D19's program on the devnet and benchmarking it (exo-3dc; the devnet funder holds no LEZ);
+  - a rotation on the testnet, in the dogfood journey (exo-d4b), once `lez_msig_v04_module` 0.3.0 is released;
   - the module and CLI for both lines (M2);
   - the target registry, disclosure tiers, mini-app view, README and designs (M3);
   - the full chat binding (M4);

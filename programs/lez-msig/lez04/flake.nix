@@ -54,6 +54,31 @@
               }
               preBuildHooks+=(lezArtifactsLink)
             '');
+          # The staticlib holds five static GMPs: 6.2.1 in each of LEZ's four circuit libraries, 6.3.0 in
+          # rapidsnark's. The plugin's link takes 6.2.1's errno.o first; then 6.3.0's realloc.o needs
+          # __gmp_overflow_in_mpz, which only 6.3.0's errno.o defines, and both errno.o define the rest
+          # ("multiple definition of `__gmp_exception'"). Keep 6.3.0's alone, a superset; refuse an
+          # archive that no longer looks like this.
+          oneGmpErrnoHook = pkgs.makeSetupHook { name = "one-gmp-errno-hook"; }
+            (pkgs.writeText "one-gmp-errno-hook.sh" ''
+              oneGmpErrno() {
+                local a t n
+                t=$(mktemp -d)
+                for a in "$out"/lib/*.a; do
+                  n=$(ar t "$a" | grep -cx errno.o || true)
+                  while [ "$n" -gt 1 ]; do
+                    (cd "$t" && rm -f errno.o && ar xN 1 "$a" errno.o)
+                    if nm --defined-only "$t/errno.o" | grep -q __gmp_overflow_in_mpz; then break; fi
+                    nm --defined-only "$t/errno.o" | grep -q __gmp_exception || { echo "errno.o in $a is not GMP's" >&2; return 1; }
+                    ar dN 1 "$a" errno.o
+                    n=$((n - 1))
+                  done
+                  ranlib "$a"
+                  [ "$n" -eq 1 ] || { echo "$a holds $n errno.o, expected GMP 6.3's alone" >&2; return 1; }
+                done
+              }
+              postInstallHooks+=(oneGmpErrno)
+            '');
           # The builder compiles only this directory, but msig_core lives in ../core (the same rules
           # for both LEZ lines). Stage a copy with core inside and the workspace pointing at it.
           moduleSrc = pkgs.runCommand "lez-msig-v04-module-src" {} ''
@@ -71,7 +96,7 @@
           src = moduleSrc;
           configFile = ./metadata.json;
           flakeInputs = inputs;
-          rustExtraNativeBuildInputs = [ lezArtifactsHook pkgs.llvmPackages.libclang ];
+          rustExtraNativeBuildInputs = [ lezArtifactsHook oneGmpErrnoHook pkgs.llvmPackages.libclang ];
           rustEnv = {
             LBC_ROOT_DIR = "${logos-blockchain-circuits.packages.${system}.default}";
             RAPIDSNARK_LIB_DIR = "${rust-rapidsnark.packages.${system}.rapidsnark}";

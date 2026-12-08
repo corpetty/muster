@@ -237,3 +237,34 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
       part is the native program's);
     - an installed 0.2.x prover (rc3's) passed the fit check by its line. The v0.4 prover now reports
       its version, and Muster takes it only at 0.3.x.
+30. **On the testnet** (2026-12-07), `artifacts/msig.bin` deployed immutable at
+    `7K9JNgKtJgGng5Ru9LnmiuTk7FmQUYYJVBXsdBtDA96o` (hex
+    `5dcbf5e00a19ce528bb84a5cb1448b5a11695379cc2b2b4eb9a789b7d52daff8`), five segments and a header
+    in blocks 8768–8776, for 10,044,376 base units at base fees of 8. The header read back names
+    image `c0ee6351…888f` and the immutable flag. Checked first: `r0vm --id` of the artifact, and of
+    LEZ v0.4.1's `privacy_preserving_circuit.bin` against the testnet's `getProgramIds`, both equal.
+    Blocks can come more than three minutes apart there. The wallet CLI gives up on a transaction
+    after about 7 minutes as configured (`seq_tx_poll_max_blocks` polls of `seq_poll_timeout`) and
+    cannot resume a partial upload, so the funder's `wallet_config.json` was set to 61 polls, about
+    30 minutes.
+    `live_public04` passed against it the same day, in 412 s, with `MSIG_LIVE_GAS=700000
+    MSIG_LIVE_MAX_FEE=8000000 MSIG_LIVE_FUND=16000000 MSIG_LIVE_WAIT_S=1800` and
+    `MUSTER_LEZ_VERSION=v0.4.1` (so the test's funder is the v0.4.1 one): Create paid 948,297, an
+    Execute refused below threshold 5,606,992 (the whole limit), a 2-of-3 payment 4,631,384. The
+    throwaway payer kept the 4,813,327 left over.
+    `live_private04` passed there too, in 988 s with real proofs that name no program (D18): a top-up
+    proved in 81.4 s, Create in 162.7 s, a deposit in 139.3 s and a 2-of-3 payment in 213.2 s, the
+    last three paying 5,749,713, 5,754,474 and 5,751,801 from the group's fee account. One approval was
+    refused while proving, and nothing was sent. The run took 35,075,939 from the funder. (These
+    proofs ran with debug assertions on; `BENCHMARKS.md` has the plain release build's times.)
+    Rotation has not run there yet.
+31. **The module's link met two GMPs** (2026-12-07). `lez_msig_v04_module` 0.3.0 compiled, then the
+    plugin's link failed: "multiple definition of `__gmp_exception'", both in the one staticlib. It
+    holds five static GMPs, 6.2.1 in each of LEZ's four circuit libraries and 6.3.0 in rapidsnark's.
+    6.3.0's `realloc.o` needs `__gmp_overflow_in_mpz`, which only 6.3.0's `errno.o` defines, so the
+    linker takes that one beside the 6.2.1 one it already has. The flake's `oneGmpErrnoHook` keeps
+    6.3.0's `errno.o` alone, and refuses an archive that no longer looks like this. The port's CI did
+    not see it: it builds the host and `msig_exec04` with cargo, and no job builds the module package.
+    The fixed package loads in `logoscore` 0.3.1: `health` answers 0.3.0 with image `c0ee6351…888f`, and
+    `derive` against the testnet reads the same image from the deployed program, `rotates: true`. It has
+    not proved a transaction as a hosted module yet.
