@@ -265,3 +265,6 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
     linker takes that one beside the 6.2.1 one it already has. The flake's `oneGmpErrnoHook` keeps
     6.3.0's `errno.o` alone, and refuses an archive that no longer looks like this. The port's CI did
     not see it: it builds the host and `msig_exec04` with cargo, and no job builds the module package.
+    The fixed package loads in `logoscore` 0.3.1: `health` answers 0.3.0 with image `c0ee6351…888f`, and
+    `derive` against the testnet reads the same image from the deployed program, `rotates: true`. It has
+    not proved a transaction as a hosted module yet.
