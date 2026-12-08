@@ -74,6 +74,7 @@ Item {
     // this member's LEZ account and the last payment from it (LezFunding.qml, exo-dc66)
     property var lezPayer: ({})
     property var lezPay: ({})
+    property var lezFundingCodes: []      // others' posted codes: [{who, code}]
     signal lezPayerRequested()
     signal lezFundingPosted(string code)
     signal lezPayRequested(string code, string amount)
@@ -1144,6 +1145,7 @@ Item {
             Layout.fillWidth: true
             payer: acc.lezPayer
             payment: acc.lezPay
+            posted: acc.lezFundingCodes
             lezText: acc.lezText
             lezBase: acc.lezBase
             onLoadRequested: acc.lezPayerRequested()

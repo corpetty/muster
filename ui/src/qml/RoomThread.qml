@@ -837,13 +837,16 @@ Rectangle {
                             LogosToolTip { visible: timeHover.hovered; text: MusterStyle.fullTime(modelData.ts) }
                         }
                     }
-                    LogosText {
-                        textFormat: Text.PlainText
+                    // selectable: people post codes and addresses for others to copy (exo-dc66)
+                    SelectableText {
+                        textFormat: TextEdit.PlainText
+                        objectName: "messageBody"
                         Layout.fillWidth: true
                         text: String(modelData.body || "")
                         color: modelData.pending || modelData.failed ? Theme.palette.textSecondary : Theme.palette.text
+                        font.family: Theme.typography.publicSans
                         font.pixelSize: MusterStyle.body
-                        wrapMode: Text.Wrap     // at words; a word longer than the line breaks anywhere
+                        wrapMode: TextEdit.Wrap     // at words; a word longer than the line breaks anywhere
                     }
                     // on its way (exo-49d): the room's log hasn't returned it yet
                     RowLayout {

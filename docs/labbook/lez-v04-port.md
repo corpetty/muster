@@ -274,3 +274,10 @@ did not change. Code: `programs/lez-msig/lez04`, `module/src/lez/{tx,keys04,msig
     card and settled it. 100 s with dev-mode receipts, 611 s with real proofs (`MSIG_REAL_PROOFS=1`; a
     dev-mode zone takes real receipts too). `funder.sh new-account` reads v0.4.1's "initial key". A
     top-up is refused unless the payer also holds its public fee's cap, about 8.05M above the amount.
+33. **Nobody could fund a new member from the app** (2026-12-08, exo-dc66). LEZ v0.4.1 admits an
+    account no one has used only by its 33-byte initial key. The app showed a shortened address and
+    never the key, and the self-test read the key from the log, so every check passed. lez_core 0.8.0's
+    `transfer_public` takes no key either. A funding code (`muster:lez/<base58>/<key>`) carries both, and
+    `lez_pay` pays one from the member's own account: the payee's native balance declared, its key as
+    admission evidence only while it is fresh. On a local zone a transfer cost 4,432 to 4,968 base units.
+    Check a flow by the interface alone before releasing it.

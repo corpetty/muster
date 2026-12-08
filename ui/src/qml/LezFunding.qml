@@ -14,6 +14,7 @@ ColumnLayout {
 
     property var payer: ({})        // lez_member_account(0): {base58, balance, fundingCode, line, lastPayment} | {error, detail}
     property var payment: ({})      // the last lez_pay: {tx, to, amount} | {error, detail}
+    property var posted: []         // funding codes others posted in this room: [{who, code}]
     property var lezText            // base units → LEZ, exact
     property var lezBase            // LEZ → base units, "" when it is not an amount
     signal loadRequested()
@@ -84,6 +85,18 @@ ColumnLayout {
         text: qsTr("Send LEZ to someone's funding code")
         color: Theme.palette.textSecondary
         font.pixelSize: MusterStyle.caption
+    }
+    // a code posted in the room: one press fills it in, nothing to copy
+    Repeater {
+        model: fund.code.length > 0 ? fund.posted : []
+        delegate: ActionButton {
+            required property var modelData
+            objectName: "lezPayPosted"
+            Layout.fillWidth: true
+            text: qsTr("Use %1's code").arg(modelData.who)
+            variant: LogosButton.Variant.Secondary
+            onClicked: { payCode.text = modelData.code; payAmount.forceActiveFocus(); }
+        }
     }
     LogosTextField {
         id: payCode

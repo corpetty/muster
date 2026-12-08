@@ -171,8 +171,20 @@ Rectangle {
                     lezPayer: details.room.lezPayer
                     lezPay: details.room.lezPay
                     onLezPayerRequested: if (details.room.backend) details.room.backend.loadLezPayer()
-                    onLezFundingPosted: function (code) {
-                        if (details.room.backend) details.room.backend.postMessage(qsTr("My LEZ funding code: %1").arg(code));
+                    onLezFundingPosted: function (code) { details.room.sendChat(qsTr("My LEZ funding code: %1").arg(code)); }
+                    // each other person's newest posted funding code. A message is signed by its
+                    // author, so the name beside a code is who posted it.
+                    lezFundingCodes: {
+                        var by = ({}), order = [], ms = details.room.messages || [];
+                        for (var i = 0; i < ms.length; ++i) {
+                            if (!ms[i] || ms[i].self) continue;
+                            var m = /muster:lez\/[1-9A-HJ-NP-Za-km-z]+\/[0-9a-fA-F]{66}(?![0-9a-fA-F])/.exec(String(ms[i].body || ""));
+                            if (m === null) continue;
+                            var who = String(ms[i].author || "?");
+                            if (by[who] === undefined) order.push(who);
+                            by[who] = { who: String(ms[i].alias || "").length > 0 ? String(ms[i].alias) : who.substring(0, 10), code: m[0] };
+                        }
+                        return order.map(function (w) { return by[w]; });
                     }
                     onLezPayRequested: function (code, amount) { if (details.room.backend) details.room.backend.lezPay(code, amount); }
                     lezMsigRecover: details.room.lezMsigRecover
