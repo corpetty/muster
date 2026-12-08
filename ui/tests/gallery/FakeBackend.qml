@@ -5,7 +5,7 @@ import QtQuick
 
 QtObject {
     // the contract's PROP names, in .rep order (the recorder snapshots exactly these)
-    readonly property var contractProps: ["health", "settingsJson", "accountJson", "intentId", "intentEffect", "intentTxhash", "intentState", "lastError", "balancesJson", "walletAccountsJson", "lezPreviewJson", "lezSendJson", "roomTopic", "messagesJson", "membersJson", "contactsJson", "intentsJson", "invitesJson", "activityJson", "connectivityJson", "securityLevelsJson", "roomAccountJson", "roomSubmitJson", "readinessJson", "offersJson", "composeOffersJson", "declineJson", "auditJson", "outsideJson", "outsideImportJson", "btcProposeJson", "splitJson", "tokenInfoJson", "openAssetsJson", "lezProposeJson", "lezMemberJson", "lezCreateJson", "frostCeremoniesJson", "frostCeremonyJson", "xmrMsigSetupsJson", "xmrMsigSetupJson", "xmrMsigSpendsJson", "xmrMsigProposeJson", "lezMsigCeremoniesJson", "lezMsigOpenJson", "lezMsigProposeJson", "lezMsigFundJson", "lezMsigRecoverJson", "memberAccountsJson", "discloseAccountJson", "lezMsigStateJson", "flowJson", "graphJson", "policyJson", "policyErrorJson", "accountsJson", "accountDiscloseJson", "driversJson", "availableActionsJson", "executeJson", "contributeJson", "conversationsJson", "pendingJson", "joinStatus", "rlnStatusJson", "keystoreStatusJson", "keystoreRequestsJson", "walletSummaryJson", "supportJson", "supportSendJson", "fileShareJson", "fileShareResultJson", "questsJson", "questResultJson", "charterJson", "charterResultJson", "circleJson", "circleResultJson", "lezConfigResultJson"]
+    readonly property var contractProps: ["health", "settingsJson", "accountJson", "intentId", "intentEffect", "intentTxhash", "intentState", "lastError", "balancesJson", "walletAccountsJson", "lezPreviewJson", "lezSendJson", "roomTopic", "messagesJson", "membersJson", "contactsJson", "intentsJson", "invitesJson", "activityJson", "connectivityJson", "securityLevelsJson", "roomAccountJson", "roomSubmitJson", "readinessJson", "offersJson", "composeOffersJson", "declineJson", "auditJson", "outsideJson", "outsideImportJson", "btcProposeJson", "splitJson", "tokenInfoJson", "openAssetsJson", "lezProposeJson", "lezMemberJson", "lezCreateJson", "frostCeremoniesJson", "frostCeremonyJson", "xmrMsigSetupsJson", "xmrMsigSetupJson", "xmrMsigSpendsJson", "xmrMsigProposeJson", "lezMsigCeremoniesJson", "lezMsigOpenJson", "lezMsigProposeJson", "lezMsigFundJson", "lezMsigTopupJson", "lezMsigRecoverJson", "memberAccountsJson", "discloseAccountJson", "lezMsigStateJson", "flowJson", "graphJson", "policyJson", "policyErrorJson", "accountsJson", "accountDiscloseJson", "driversJson", "availableActionsJson", "executeJson", "contributeJson", "conversationsJson", "pendingJson", "joinStatus", "rlnStatusJson", "keystoreStatusJson", "keystoreRequestsJson", "packageIntentsJson", "walletSummaryJson", "supportJson", "supportSendJson", "fileShareJson", "fileShareResultJson", "questsJson", "questResultJson", "charterJson", "charterResultJson", "circleJson", "circleResultJson", "lezConfigResultJson", "lezPayerJson", "lezPayJson"]
     // every SLOT call, in order: [{slot, args}]
     property var calls: []
     function record(slot, args) { calls.push({ slot: slot, args: Array.prototype.slice.call(args) }); }
@@ -57,6 +57,7 @@ QtObject {
     property string lezMsigOpenJson: "{}"
     property string lezMsigProposeJson: "{}"
     property string lezMsigFundJson: "{}"
+    property string lezMsigTopupJson: "{}"
     property string lezMsigRecoverJson: "{}"
     property string memberAccountsJson: "[]"
     property string discloseAccountJson: "{}"
@@ -77,6 +78,7 @@ QtObject {
     property string rlnStatusJson: "{}"
     property string keystoreStatusJson: "{}"
     property string keystoreRequestsJson: "{}"
+    property string packageIntentsJson: "{}"
     property string walletSummaryJson: "{}"
     property string supportJson: "{}"
     property string supportSendJson: "{}"
@@ -89,6 +91,8 @@ QtObject {
     property string circleJson: "{}"
     property string circleResultJson: ""
     property string lezConfigResultJson: ""
+    property string lezPayerJson: "{}"
+    property string lezPayJson: "{}"
 
     function checkHealth() { record("checkHealth", arguments); }
     function loadAccount() { record("loadAccount", arguments); }
@@ -170,6 +174,7 @@ QtObject {
     function lezMsigOpen(specJson) { record("lezMsigOpen", arguments); }
     function lezMsigPropose(actionJson) { record("lezMsigPropose", arguments); }
     function lezMsigFund(account, amount) { record("lezMsigFund", arguments); }
+    function lezMsigTopup(account, amount) { record("lezMsigTopup", arguments); }
     function lezMsigRecover(account) { record("lezMsigRecover", arguments); }
     function discloseMyAccount(specJson) { record("discloseMyAccount", arguments); }
     function retractMyAccount(accountId) { record("retractMyAccount", arguments); }
@@ -180,6 +185,7 @@ QtObject {
     function loadKeystoreStatus() { record("loadKeystoreStatus", arguments); }
     function keystoreSelect(address) { record("keystoreSelect", arguments); }
     function loadKeystoreRequests() { record("loadKeystoreRequests", arguments); }
+    function raisePackageIntent(intent, name) { record("raisePackageIntent", arguments); }
     function loadWalletSummary() { record("loadWalletSummary", arguments); }
     function loadSupport() { record("loadSupport", arguments); }
     function sendSupport(optionId, fromId, asset, amount) { record("sendSupport", arguments); }
@@ -201,4 +207,6 @@ QtObject {
     function circlePayIn(round) { record("circlePayIn", arguments); }
     function proposeCirclePayout(round) { record("proposeCirclePayout", arguments); }
     function proposeLezConfig(specJson) { record("proposeLezConfig", arguments); }
+    function loadLezPayer() { record("loadLezPayer", arguments); }
+    function lezPay(fundingCode, amount) { record("lezPay", arguments); }
 }

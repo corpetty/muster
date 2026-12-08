@@ -610,4 +610,14 @@ class MusterUi
     // (exo-267.6, coordinate_propose_lez_config). Its answer goes in lezConfigResultJson.
     SLOT(void proposeLezConfig(const QString &specJson))
     PROP(QString lezConfigResultJson="" READONLY)
+
+    // This member's LEZ account and paying someone's funding code (exo-dc66). loadLezPayer reads
+    // the account a LEZ multisig's fees and deposits are paid from, lez_member_account 0, into
+    // lezPayerJson ({base58, balance, fundingCode, line, lastPayment} or {error, detail}); lezPay
+    // sends native LEZ from it, amount in base units, into lezPayJson ({tx, to, amount} or
+    // {error, detail}).
+    SLOT(void loadLezPayer())
+    SLOT(void lezPay(const QString &fundingCode, const QString &amount))
+    PROP(QString lezPayerJson="{}" READONLY)
+    PROP(QString lezPayJson="{}" READONLY)
 }

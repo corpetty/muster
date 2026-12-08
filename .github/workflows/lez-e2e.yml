@@ -23,6 +23,9 @@ on:
       - 'module/src/coordination/msig_*.nim'
       - 'module/tests/lez_msig_live_e2e.nim'
       - 'module/tests/lez_msig_private_e2e.nim'
+      - 'module/src/lez/funding_code.nim'
+      - 'module/src/wallet/lez_pay.nim'
+      - 'module/tests/lez_pay_e2e.nim'
       - '.github/workflows/lez-e2e.yml'
   pull_request:
     paths:
@@ -35,6 +38,9 @@ on:
       - 'module/src/coordination/msig_*.nim'
       - 'module/tests/lez_msig_live_e2e.nim'
       - 'module/tests/lez_msig_private_e2e.nim'
+      - 'module/src/lez/funding_code.nim'
+      - 'module/src/wallet/lez_pay.nim'
+      - 'module/tests/lez_pay_e2e.nim'
       - '.github/workflows/lez-e2e.yml'
   workflow_dispatch:
 
@@ -342,6 +348,10 @@ jobs:
           MSIG_LIVE_RPC: http://127.0.0.1:3040
           RISC0_DEV_MODE: "1"
         run: MSIG_LIVE_PROGRAM=$PROGRAM cargo test --release -p msig_host04 --locked --test live_exec04 -- --nocapture
+      - name: A member pays another's funding code (lez_pay_e2e)
+        env:
+          OUT: ${{ runner.temp }}/e2e
+        run: module/tests/run-suite.sh e2e lez_pay
       - name: From a muster room, the private posture (lez_msig_private_e2e; §13–§14 rotate)
         env:
           OUT: ${{ runner.temp }}/e2e

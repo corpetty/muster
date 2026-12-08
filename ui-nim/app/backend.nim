@@ -1366,6 +1366,13 @@ proc lezMsigTopupImpl(o: MusterUi, account, amount: string) =
     info "lez_msig_topup " & qs(account) & " " & qs(amount) & " -> " & qs(r)
     o.setLezMsigTopupJson(asObjectJson(r, "job"))
     o.loadLezMsigDo())
+proc loadLezPayerImpl(o: MusterUi) =
+  ask mm.lez_member_accountAsync("0", proc (r: string) = o.setLezPayerJson(asObjectJson(r, "error")))
+proc lezPayImpl(o: MusterUi, fundingCode, amount: string) =
+  ask mm.lez_payAsync(fundingCode.strip(), amount.strip(), proc (r: string) =
+    info "lez_pay " & qs(amount) & " -> " & qs(r)
+    o.setLezPayJson(asObjectJson(r, "error"))
+    o.loadLezPayerImpl())
 proc lezMsigRecoverImpl(o: MusterUi, account: string) =
   ask mm.lez_msig_recoverAsync(account.strip(), proc (r: string) =
     info "lez_msig_recover " & qs(account) & " -> " & qs(r)

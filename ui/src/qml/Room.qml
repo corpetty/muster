@@ -864,6 +864,14 @@ Item {
         try { return JSON.parse(backend ? backend.lezMsigFundJson : "{}"); }
         catch (e) { return ({}); }
     }
+    readonly property var lezPayer: {
+        try { return JSON.parse(backend ? backend.lezPayerJson : "{}"); }
+        catch (e) { return ({}); }
+    }
+    readonly property var lezPay: {
+        try { return JSON.parse(backend ? backend.lezPayJson : "{}"); }
+        catch (e) { return ({}); }
+    }
     readonly property var lezMsigTopup: {
         try { return JSON.parse(backend ? backend.lezMsigTopupJson : "{}"); }
         catch (e) { return ({}); }

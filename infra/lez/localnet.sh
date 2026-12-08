@@ -73,7 +73,14 @@ import json, sys
 try: print(json.dumps(json.load(sys.stdin).get("result")))
 except Exception: print("null")'
 }
-running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+# the pid file's process, and it is a sequencer: a pid file outlives its process (a CI cache, a
+# reboot), and its number may by then be someone else's
+running() {
+  local pid
+  [ -f "$PIDFILE" ] && pid=$(cat "$PIDFILE") && [ -n "$pid" ] || return 1
+  # the program's own name, never its arguments; Linux cuts it at 15 characters
+  case "$(ps -p "$pid" -o comm= 2>/dev/null)" in *sequencer_servi*) return 0 ;; *) return 1 ;; esac
+}
 funder_wallet() { LEE_WALLET_HOME_DIR="$FUNDER" LEE_WALLET_PASSWORD="${MUSTER_LEZ_FUNDER_PASSWORD:-muster-funder}" "$WALLET" "$@"; }
 is04() { case "$VERSION" in v0.4*) return 0 ;; *) return 1 ;; esac; }
 # v0.4: the local Bedrock's funding key (LEZ's Justfile), and LEZ's published local test key,
@@ -290,7 +297,7 @@ start() {
 
 case "${1:-up}" in
   stop)
-    if [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null; then echo "stopped"; else echo "not running"; fi
+    if running && kill "$(cat "$PIDFILE")" 2>/dev/null; then echo "stopped"; else echo "not running"; fi
     rm -f "$PIDFILE" ;;
   build) build ;;
   status)
