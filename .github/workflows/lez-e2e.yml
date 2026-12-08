@@ -203,6 +203,9 @@ jobs:
       - name: From a muster room (lez_msig_live_e2e)
         env:
           OUT: ${{ runner.temp }}/e2e
+          # 10 to 13 min, and near an hour's end its spending-limit step waits up to about 5 more for
+          # the next period: run-suite's default 900 s is too short then
+          TEST_TIMEOUT: "1800"
         run: MUSTER_LEZ_MSIG_PROGRAM=$PROGRAM module/tests/run-suite.sh e2e lez_msig_live
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

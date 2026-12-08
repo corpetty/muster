@@ -11,8 +11,8 @@
 #                                                      the funder carries (base58), see below
 #   infra/lez/funder.sh [--zone Z] fund <id> <amount>  send native LEZ (id: hex or base58)
 #   infra/lez/funder.sh [--zone Z] new-account         a fresh public account in the funder's
-#                                                      wallet: prints "<id hex> <public key hex>"
-#                                                      (a test payee; v0.4 admits it by that key)
+#                                                      wallet: prints "<id hex> <key hex>", the key
+#                                                      `fund` takes (a test payee; v0.4 admits it by that)
 #   infra/lez/funder.sh [--zone Z] deploy <prog.bin>   deploy a v0.3 program through
 #                                                      program_loader, the funder paying;
 #                                                      prints "program account: <b58> (hex <hex>)"
@@ -180,7 +180,8 @@ EOF
   new-account)
     out=$(w account new public 2>&1) || { echo "the wallet CLI could not make an account: $out" >&2; exit 1; }
     id=$(echo "$out" | grep -oE 'Public/[1-9A-HJ-NP-Za-km-z]{32,44}' | head -1)
-    pk=$(echo "$out" | grep -oE 'With pk [0-9a-f]{64}' | head -1 | cut -d' ' -f3)
+    # v0.4.1's CLI prints the 33-byte initial key `fund` takes; v0.4.0-rc3's printed the public key
+    pk=$(echo "$out" | grep -oE 'With (initial key [0-9a-f]{66}|pk [0-9a-f]{64})' | head -1 | awk '{print $NF}')
     [ -n "$id" ] && [ -n "$pk" ] || { echo "could not make an account: $out" >&2; exit 1; }
     python3 - "${id#Public/}" "$pk" <<'EOF2'
 import sys

@@ -24,7 +24,7 @@ The R&D Program team reviews the program before the external audit.
 
 | Milestone | Built | Left | Issues |
 |---|---|---|---|
-| M1 The multisig on LEZ 0.4 | Most of it: both postures on the 0.4 devnet with real proving, from Muster's UI; a private Call from the room; the fee balance; private by default; windows to the minute; rotation on removal (D19), in the program and from the room | Releasing the v0.4.1 prover; a rotation on the v0.4.1 testnet, where the program is deployed and both postures passed (2026-12-07); a laptop benchmark; the dogfood journey | exo-3dc, exo-0d3.15, exo-d4b, exo-30b |
+| M1 The multisig on LEZ 0.4 | Most of it: both postures on the 0.4 devnet with real proving, from Muster's UI; a private Call from the room; the fee balance; private by default; windows to the minute; rotation on removal (D19), in the program and from the room | A rotation on the v0.4.1 testnet, where the program is deployed and both postures passed (2026-12-07); a laptop benchmark; the dogfood journey | exo-3dc, exo-0d3.15, exo-d4b, exo-30b |
 | M2 The program stands alone | The signing spec; key-free public-posture operations in the module and CLI | The full module API for both postures, a CLI over `logoscore`, the integration guide, Ed25519 members if needed | exo-dbd3, exo-c3b, exo-0d3.20 |
 | M3 Decode, disclose, document | Decode-before-sign for the multisig's own actions; the guarantees page (U.5, Privacy 3, S.7) | The registry and arbitrary targets, the disclosure tiers, the mini-app view, the README and designs, a pilot | exo-ac1, exo-4cd4, exo-93b, exo-421c |
 | M4 The chat binding and the IDL | Deliberation in a `chat_module` group that follows the members; the IDL through SPEL; CI on a 0.4 zone | The full binding | exo-13f |
@@ -34,7 +34,8 @@ Released: [muster-v0.4.0](https://github.com/corpetty/muster/releases/tag/muster
 (2026-11-23) carries both postures on LEZ 0.4 and both provers. `lez_msig_module` 0.1.1 is the
 LEZ v0.3 prover and `lez_msig_v04_module` 0.2.0 the v0.4 one; Muster calls the one its zone
 needs. The v0.4 line moved to LEZ v0.4.1 on 2026-12-04 (`lez_msig_v04_module` 0.3.0, one guest
-with rotation, D20; the program is on the v0.4.1 testnet since 2026-12-07, the module not yet released). [muster-v0.5.0](https://github.com/corpetty/muster/releases/tag/muster-v0.5.0) (2026-11-24)
+with rotation, D20), released in [muster-v0.9.0](https://github.com/corpetty/muster/releases/tag/muster-v0.9.0) (2026-12-08); the program is on the
+v0.4.1 testnet since 2026-12-07. [muster-v0.5.0](https://github.com/corpetty/muster/releases/tag/muster-v0.5.0) (2026-11-24)
 is the security release that followed an outside review of 0.4.0.
 
 ## M1: the multisig on LEZ 0.4
@@ -90,7 +91,8 @@ is the security release that followed an outside review of 0.4.0.
   successor before signing; one transaction retires the vault and moves its configuration and
   balance; the removed member is re-keyed out; late deposits are swept forward. `lez_msig_private_e2e`
   §13–§14 run it on a local v0.4 zone, in CI. Left:
-  - releasing `lez_msig_v04_module` 0.3.0, and pointing `lez-msig-program` at the program, deployed
+  - ~~releasing `lez_msig_v04_module` 0.3.0~~ done (Muster 0.9.0); each member points
+    `lez-msig-program` at the program, deployed
     immutable on the v0.4.1 testnet on 2026-12-07 (`lez04/artifacts/msig.bin`, rotation included) at
     `7K9JNgKtJgGng5Ru9LnmiuTk7FmQUYYJVBXsdBtDA96o`; both postures passed there
     (`live_public04`, `live_private04` with real proofs), a rotation has not run there yet;
