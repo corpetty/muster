@@ -1,0 +1,59 @@
+module lez_core {
+  version "0.8.0"
+  description "Logos Execution Zone Core Module for Logos Core"
+  category "blockchain"
+  depends []
+
+  method wallet_dir() -> tstr
+  method sequencer_dir() -> tstr
+  method setup_sequencer(home: tstr, json_args: tstr) -> tstr description "Prepares `home` (empty for `sequencer_dir()`) for `start_sequencer`, like `sequencer_service setup`. `json_args`: `{\"config\": <path>, \"funding_public_key\": <hex>, \"create_channel\"?: bool}`. Returns the channel signing public key in hex, the key to stake; empty on failure."
+  method is_sequencer_set_up(home: tstr) -> bool description "Whether `home` (empty for `sequencer_dir()`) is set up, i.e. `setup_sequencer` wrote its config there; false without a home to check."
+  method start_sequencer(home: tstr, json_args: tstr) -> int description "Starts the sequencer out of `home` (empty for `sequencer_dir()`), like `sequencer_service start`. `json_args` overrides its defaults, passed through to core_ffi (see `sequencer_ffi_start_sequencer`): `config`, `create_channel`, `wait_for_channel`, `channel_signing_key_file`, `funding_public_key`, `bedrock_node_url`, `channel_id`, `rpc_listen_address`, `metrics_listen_address`, `gossip_listen_addr` and `gossip_bootstrap_peers` (an array); empty for none. The start runs on its own thread, since it only comes up once the Bedrock node answers (or, with `wait_for_channel`, the channel exists): a failure that shows up within a second is returned, any later one is reported by `getStatus`."
+  method stop_sequencer() -> int description "Stopping a start that is still running makes it stop as soon as it is up."
+  method sequencer_is_healthy() -> bool description "Whether every task of the started sequencer is still running; false when none is."
+  method init_logger(level: tstr)
+  method create_new(config_path: tstr, storage_path: tstr, password: tstr, force_rpc: bool) -> tstr
+  method open(config_path: tstr, storage_path: tstr, password: tstr, force_rpc: bool) -> int
+  method save() -> int
+  method restore_storage(mnemonic: tstr, depth: uint) -> int
+  method reset_storage(config_path: tstr, clean_wallet_data: bool) -> int
+  method create_account_public() -> tstr
+  method create_account_private() -> tstr
+  method list_accounts() -> [any]
+  method get_balance(account_id_hex: tstr, is_public: bool) -> tstr
+  method get_account_public(account_id_hex: tstr) -> tstr
+  method get_account_private(account_id_hex: tstr) -> tstr
+  method get_public_account_initial_key(account_id_hex: tstr) -> tstr
+  method get_private_account_keys(account_id_hex: tstr) -> tstr
+  method account_id_to_base58(account_id_hex: tstr) -> tstr
+  method account_id_from_base58(base58_str: tstr) -> tstr
+  method sync_to_block(block_id: int) -> int
+  method get_last_synced_block() -> int
+  method get_current_block_height() -> int
+  method get_fee_state() -> tstr
+  method transfer_public(from_hex: tstr, to_hex: tstr, amount_le16_hex: tstr, fee_params_json: tstr, dry_run: bool) -> tstr
+  method transfer_shielded(from_hex: tstr, to_keys_json: tstr, amount_le16_hex: tstr, fee_params_json: tstr, dry_run: bool) -> tstr
+  method transfer_deshielded(from_hex: tstr, to_hex: tstr, amount_le16_hex: tstr, fee_params_json: tstr, dry_run: bool) -> tstr
+  method transfer_private(from_hex: tstr, to_keys_json: tstr, amount_le16_hex: tstr, fee_params_json: tstr, dry_run: bool) -> tstr
+  method transfer_shielded_owned(from_hex: tstr, to_hex: tstr, amount_le16_hex: tstr, fee_params_json: tstr, dry_run: bool) -> tstr
+  method transfer_private_owned(from_hex: tstr, to_hex: tstr, amount_le16_hex: tstr, fee_params_json: tstr, dry_run: bool) -> tstr
+  method send_generic_public_transaction(account_ids: [tstr], root_mention: uint, signing_requirements: [bool], message: bstr, payer_account_id_hex: tstr, actor_state_program_account_ids_hex: [tstr], fee_params_json: tstr, dry_run: bool) -> tstr
+  method send_generic_private_transaction(account_ids: [tstr], root_mention: uint, message: bstr, program_elf: bstr, program_kind_json: tstr, program_dependencies: [bstr], dependency_kinds_json: [tstr], actor_state_program_account_ids_hex: [tstr], fee_params_json: tstr, dry_run: bool) -> tstr
+  method send_generic_private_transaction_with_accounts(accounts_json: [tstr], root_mention: uint, message: bstr, program_elf: bstr, program_kind_json: tstr, program_dependencies: [bstr], dependency_kinds_json: [tstr], actor_state_program_account_ids_hex: [tstr], fee_params_json: tstr, dry_run: bool) -> tstr
+  method send_program_deployment_transaction(header_account_id_hex: tstr, segment_account_ids_hex: [tstr], program_elf: bstr, immutable: bool, payer_account_id_hex: tstr, fee_params_json: tstr, dry_run: bool) -> tstr
+  method poll_transaction_status(tx_hash_hex: tstr) -> bool
+  method bridge_withdraw(from_hex: tstr, bedrock_account_pk_hex: tstr, amount: uint, fee_params_json: tstr, dry_run: bool) -> tstr
+  method get_sequencer_addr() -> tstr
+  method check_label_available(label: tstr) -> bool
+  method add_label(label: tstr, account_id_hex: tstr, is_private: bool) -> int
+  method resolve_label(label: tstr) -> tstr
+  method get_all_labels_for_account(account_id_hex: tstr, is_private: bool) -> [tstr]
+  method getAccount(account_id: tstr) -> tstr description "Account by id, accepting Base58 (canonical) or 32-byte hex. The returned\nJSON omits the id; callers inject the queried id themselves."
+  method getBlockById(block_id: tstr) -> tstr description "Block by decimal block id."
+  method getBlockByHash(hash: tstr) -> tstr description "Block by 32-byte hex hash."
+  method getTransaction(hash: tstr) -> tstr description "Transaction by 32-byte hex hash."
+  method getBlocks(before: tstr, limit: tstr) -> tstr description "Page of blocks: `before` = \"\" for the tip, else a block id to page back\nfrom; `limit` is the decimal max count."
+  method getLastFinalizedBlockId() -> tstr description "Tip block id as a bare decimal string."
+  method getStatus() -> tstr description "Executor status as JSON: { state: \"Bootstrapping\"|\"Online\", height, target_slot,\nreplayed_up_to_slot, is_our_turn }; the numbers are decimal strings or null.\nBefore the executor is up: { state: \"Starting\" }, or { state: \"StartFailed\", error_code }\nafter a failed start. Empty string if the sequencer was never started or was stopped."
+  method getTransactionsByAccount(account_id: tstr, offset: tstr, limit: tstr) -> tstr description "Transactions touching `account_id` (Base58 or 32-byte hex), paginated by\ndecimal `offset`/`limit`. As with `getTransaction`, each carries the\n`block_id` it is in and its `receipt`."
+}

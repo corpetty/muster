@@ -39,97 +39,20 @@
     # does that once, at build time, so a self-test starting three instances builds nothing.
     # Not followed: Basecamp keeps its own coherent stack. The 0.4.0 tag.
     logos-basecamp.url = "github:logos-co/logos-basecamp/4ae39f36da61b9b0dda3d0ac3aecaf1eba73f40c";
-    # The real transport (P3): muster_module depends on delivery_module (it calls it
-    # over the lp_* ABI to boot delivery's Waku node and carry the sealed room
-    # frames). It must therefore be in the runner's module set, so coordinate_join's
-    # lp_client_create("delivery_module") resolves. 0.4.0 (acfe102, logos-delivery v0.40),
-    # the release Basecamp 0.4.0's catalog serves (exo-7a3.5): it requires rln_module, and its
-    # flake brings rln_module and the modules it needs into the runner by itself. Same pin as
-    # module/flake.nix. Mapped to the module name `delivery_module` below.
-    logos-delivery-module.url = "github:logos-co/logos-delivery-module/acfe1027050fd5eb9e6283daec77ba41634a5473";
-    # The LEZ wallet (P-L3): muster_module calls lez_core over lp_* to send assets on
-    # the zone, so it must be in the runner's module set for lp_client_create("lez_core")
-    # to resolve. lez_core 0.8.0, LEZ v0.4.1 (bffb708, exo-7a3.11); same pin as
-    # module/flake.nix. The demo/ speed build keeps its own older pin.
-    lez_core.url = "github:logos-blockchain/logos-execution-zone-module/bffb7082b15a942055e7f0e0f4f847baa3d37396";
-    # The platform's EVM wallet modules, at the 0.2.x line Basecamp 0.4.0's catalog serves
-    # (exo-7a3.5); same pins as module/flake.nix. muster_module calls keystore_module (accounts),
-    # signer_manager_module (signing approvals), eth_rpc_module (chains) and tx_sender_module
-    # (sends) over lp_*, so they ride the runner's module set; fee_module is tx_sender's.
-    # muster_ui calls none of them.
-    logos-evm-keystore-module.url = "github:logos-co/logos-evm-keystore-module/de0b8a11634cd5b88085c1a21ccfc5a0e9d3cac3";
-    logos-signer-manager-module.url = "github:logos-co/logos-signer-manager-module/152c96d185f4b31d11485e5b0dca4b6266615e57";
-    logos-evm-eth-rpc-module.url = "github:logos-co/logos-evm-eth-rpc-module/9590ff37ab4a93f579fb71a3de35cff9139633ac";
-    logos-evm-tx-sender-module.url = "github:logos-co/logos-evm-tx-sender-module/f1754c3b13c7c580ee449116ba8982ca193e114d";
-    logos-evm-fee-module.url = "github:logos-co/logos-evm-fee-module/f2065e787eebcd7fa49f6cf6ab1dc39457cba981";
-    # Logos Storage (exo-4d0, FileShare): muster_module uploads and fetches a room's sealed
-    # blobs through storage_module over lp_*, so it rides the runner's module set. Basecamp
-    # 0.3.2 bundles the same 3.0.2 (7548f41). Same pin as module/flake.nix; muster_ui does
-    # not call it.
-    logos-storage-module.url = "github:logos-co/logos-storage-module/7548f41ae189917d58c37f0fb6d3a2700b99f59b";
-    # lez-msig's provers (exo-efa, exo-e77, exo-cc7): a private lez-msig's transactions are proved
-    # by lez_msig_module on a LEZ v0.3 zone (programs/lez-msig) and lez_msig_v04_module on a v0.4
-    # one (programs/lez-msig/lez04), Rust modules in this repo. muster_module calls the zone's one
-    # over lp_* (src/wallet/msig_prover_lp.nim) and declares it optional, so it rides the
-    # RUNNER's module set only (runnerUi below); the published muster_ui does not require it,
-    # since it builds for linux-amd64 alone. This tree's copy, as muster_module is; `make
-    # build` overrides it with an absolute path.
-    lez_msig_module.url = "git+file:../?dir=programs/lez-msig";
-    lez_msig_v04_module.url = "git+file:../?dir=programs/lez-msig/lez04";
+    # Every Logos dependency the runner bundles (delivery and the RLN modules it needs, lez_core,
+    # keystore, signer_manager, eth_rpc, tx_sender, fee, storage) and lez-msig's two provers come
+    # in as BINARIES, from muster_module's binDeps: each its released .lgx (module/deps/deps.json)
+    # and its vendored contract. No dependency's source flake is an input any more
+    # (docs/design/build-streamline.md, change 1). muster_ui calls none of them.
   };
 
   outputs = inputs@{ logos-module-builder, ... }:
     let
-      # delivery_module as this builder sees it (exo-eb6.1). The runner bundles the
-      # real module (its packages.<sys>.lgx, untouched). But this builder's code
-      # generator also parses every dependency's packages.<sys>.lidl, and delivery
-      # v0.3.0's contract declares `optional_depends [...]`, which its LIDL parser
-      # (basecamp's, ADR-013) predates. muster_ui never calls delivery, so its contract
-      # is handed over without that one line; nothing the UI uses changes.
-      deliveryForUi =
-        let d = inputs.logos-delivery-module;
-        in d // {
-          packages = builtins.mapAttrs (system: ps: ps // {
-            lidl = (import logos-module-builder.inputs.nixpkgs { inherit system; }).runCommand
-              "delivery_module-lidl-for-muster-ui" { } ''
-                mkdir -p $out
-                sed '/^[[:space:]]*optional_depends[[:space:]]/d' ${ps.lidl}/delivery_module.lidl > $out/delivery_module.lidl
-              '';
-          }) d.packages;
-        };
-      # storage_module as this builder sees it (exo-4d0). The runner bundles the real module
-      # (its packages.<sys>.lgx, untouched), but this builder's code generator parses every
-      # dependency's contract, and storage_module 3.0.2's declares `importFiles(path: tstr)`
-      # with no return type, which this builder's LIDL parser (basecamp's, ADR-013) refuses.
-      # muster_ui never calls storage_module, so its contract is handed over without that
-      # one method; muster_module calls it over raw lp_* (src/storage/storage_lp.nim).
-      storageForUi =
-        let d = inputs.logos-storage-module;
-        in d // {
-          packages = builtins.mapAttrs (system: ps: ps // {
-            lidl = (import logos-module-builder.inputs.nixpkgs { inherit system; }).runCommand
-              "storage_module-lidl-for-muster-ui" { } ''
-                mkdir -p $out
-                sed '/^[[:space:]]*method importFiles(/d' ${ps.lidl}/storage_module.lidl > $out/storage_module.lidl
-              '';
-          }) d.packages;
-        };
-      # metadata.json#dependencies = ["muster_module", …], resolved from the input of the
-      # same name so the generated modules().muster_module client is typed, and so
-      # muster_module is bundled into the runner's module set. delivery_module is
-      # muster_module's transitive dependency; it is provided here (mapped from
-      # logos-delivery-module) so the builder can pull it into the same module set —
-      # muster_ui does not call it, so it declares no client.
-      uiInputs = {
-        delivery_module = deliveryForUi;
-        lez_core = inputs.lez_core;
-        keystore_module = inputs.logos-evm-keystore-module;
-        signer_manager_module = inputs.logos-signer-manager-module;
-        eth_rpc_module = inputs.logos-evm-eth-rpc-module;
-        tx_sender_module = inputs.logos-evm-tx-sender-module;
-        fee_module = inputs.logos-evm-fee-module;
-        storage_module = storageForUi;
-      } // inputs;
+      # metadata.json#dependencies = ["muster_module", …]: muster_module resolves from the input
+      # of the same name, so the generated modules().muster_module client is typed and
+      # muster_module is in the runner's module set; every other name from muster_module's
+      # binDeps, which also close the runner's set over each package's own dependencies.
+      uiInputs = inputs.muster_module.binDeps // inputs;
       uiWith = configFile: logos-module-builder.lib.mkLogosQmlModule {
         src = ./.;
         inherit configFile;
