@@ -219,6 +219,14 @@ fi
 for pair in "muster_module:$MOD" "muster_ui:$UI" ${MSIG:+"lez_msig_module:$MSIG"} ${MSIG04:+"lez_msig_v04_module:$MSIG04"}; do
   pkg=${pair%%:*}; f=$(ls "${pair#*:}"/*.lgx | head -1)
   lgx verify "$f" >/dev/null
+  # glibc 2.41 and later refuse to load a library that asks for an executable stack: none ships
+  # (the v0.4 prover's did, 2026-12-09). Only where readelf and tar are at hand (Linux).
+  if command -v readelf >/dev/null && command -v tar >/dev/null; then
+    xs=$(mktemp -d); tar -xzf "$f" -C "$xs" 2>/dev/null || true
+    bad=$(find "$xs" -name '*.so*' -type f -exec sh -c 'readelf -lW "$1" 2>/dev/null | grep GNU_STACK | grep -q RWE && echo "$1"' _ {} \;)
+    rm -rf "$xs"
+    [ -z "$bad" ] || { echo "$f: a library asks for an executable stack, which glibc 2.41+ refuses to load: $bad" >&2; exit 1; }
+  fi
   got=$(lgx manifest "$f" --json | python3 -c 'import json,sys; m=json.load(sys.stdin); print(m["name"], m["version"], " ".join(sorted(m.get("main", {}))))')
   if [ "$pkg" = lez_msig_module ]; then want="$pkg $MSIG_VERSION linux-amd64"
   elif [ "$pkg" = lez_msig_v04_module ]; then want="$pkg $MSIG04_VERSION linux-amd64"
