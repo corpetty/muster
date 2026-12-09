@@ -1,5 +1,5 @@
 module lez_msig_v04_module {
-  version "0.3.0"
+  version "0.3.1"
   description "lez_msig_module for LEZ v0.4, as its own module so a host can hold it beside the v0.3 one (lez_msig_module). Proves and sends lez-msig's privacy-preserving transactions on a LEZ v0.4.1 zone, for Muster (docs/design/lez-msig.md). Holds no key: the group secret arrives with each request and is dropped with its job. On v0.4 every transaction but a top-up (whose depositor pays its fee publicly) pays its fee inside its proof from the group's fee account, whose note (feeNote) travels with each request and comes back new (feePost); the fee is priced from the zone's getFeeState at the transaction's measured size, and an immutable program is proved without naming it. It embeds one guest, which can rotate (D19), and refuses a program whose image on the zone is another (wrong-program). A public payer's signature is bound to the zone and to the key it rotates to (LEZ v0.4.1). JSON in, JSON out; a failure is {error, detail}."
   category "blockchain"
   depends []
