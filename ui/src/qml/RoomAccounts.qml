@@ -1418,6 +1418,29 @@ Item {
                 spacing: Theme.spacing.small
                 readonly property var st: acc.lezMsigState || ({})
                 readonly property string payBase: acc.lezBase(msigPayAmount.text)
+                // room members not in it (exo-7bb): each with the LEZ accounts they shared here, which
+                // can be their approval key, or by name when they shared none
+                readonly property var outside: {
+                    var inIds = (msigBox.st.memberIds || []).map(function (x) { return acc.bareId(x); });
+                    if ((msigBox.st.config || null) === null) return [];
+                    return (acc.roomMembers || []).filter(function (m) {
+                        return !m.self && inIds.indexOf(acc.bareId(m.identity)) < 0; });
+                }
+                function nameOf(m) {
+                    var a = String(m.alias || "");
+                    return a.length > 0 ? a : acc.bareId(m.identity).slice(0, 10);
+                }
+                readonly property var addable: {
+                    var out = [];
+                    for (var i = 0; i < msigBox.outside.length; ++i) {
+                        var shared = acc.lezAccountsOf(msigBox.outside[i].identity);
+                        for (var j = 0; j < shared.length; ++j) out.push({ name: msigBox.nameOf(msigBox.outside[i]), account: shared[j] });
+                    }
+                    return out;
+                }
+                readonly property var unshared: msigBox.outside
+                    .filter(function (m) { return acc.lezAccountsOf(m.identity).length === 0; })
+                    .map(function (m) { return msigBox.nameOf(m); })
 
                 LogosText {
                     textFormat: Text.PlainText
@@ -1854,6 +1877,74 @@ Item {
                             }
                         }
                     }
+                }
+                // ── adding a member (exo-7bb): a room member not in the multisig, approving with a LEZ
+                // account they shared here (exo-1f9). Adding re-keys nothing on chain; on a private
+                // multisig the proposer's client seals the group secret and newest note to them once it
+                // executes (msig_members gmsAddsDue).
+                LogosText {
+                    textFormat: Text.PlainText
+                    objectName: "msigAddNote"
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.spacing.small
+                    visible: (parent.st.config || null) !== null && msigBox.addable.length + msigBox.unshared.length > 0
+                    text: qsTr("Add a member. They approve with a LEZ account they shared in this room.")
+                          + (parent.st.private === true ? " " + qsTr("Once it executes, they can read the multisig from then on.") : "")
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: MusterStyle.caption
+                    wrapMode: Text.WordWrap
+                }
+                LogosTextField {
+                    id: msigAddK
+                    objectName: "msigAddThreshold"
+                    Layout.preferredWidth: 220
+                    visible: msigBox.addable.length > 0
+                    placeholderText: qsTr("approvals needed after (optional)")
+                }
+                Repeater {
+                    model: msigBox.addable
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: Theme.spacing.small
+                        readonly property int total: (msigBox.st.config.members || []).length + 1
+                        readonly property int now: Number(msigBox.st.config.threshold || 1)
+                        readonly property int chosen: /^[0-9]+$/.test(msigAddK.text.trim()) ? Number(msigAddK.text.trim()) : 0
+                        readonly property int after: chosen > 0 ? chosen : now
+                        LogosText {
+                            textFormat: Text.PlainText
+                            objectName: "msigAddable"
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: qsTr("%1, approving with %2 · then %3 of %4").arg(modelData.name)
+                                  .arg(acc.shortB58(modelData.account.base58)).arg(parent.after).arg(parent.total)
+                            color: Theme.palette.textSecondary
+                            font.pixelSize: MusterStyle.caption
+                        }
+                        ActionButton {
+                            objectName: "msigProposeAdd"
+                            enabled: parent.after >= 1 && parent.after <= parent.total
+                            text: qsTr("Add")
+                            variant: LogosButton.Variant.Secondary
+                            onClicked: {
+                                var changes = [{ change: "add-member", key: String(modelData.account.key) }];
+                                if (parent.after !== parent.now) changes.push({ change: "set-threshold", threshold: parent.after });
+                                acc.lezMsigProposeRequested(String(acc.msigAccount.id), JSON.stringify({ kind: "config", changes: changes }));
+                                msigAddK.text = "";
+                            }
+                        }
+                    }
+                }
+                LogosText {
+                    textFormat: Text.PlainText
+                    objectName: "msigAddUnshared"
+                    Layout.fillWidth: true
+                    visible: msigBox.unshared.length > 0
+                    text: qsTr("To add %1, they first share a LEZ account in this room: Members' own accounts → Share a new LEZ account.")
+                          .arg(msigBox.unshared.join(", "))
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: MusterStyle.caption
+                    wrapMode: Text.WordWrap
                 }
                 Repeater {
                     model: (parent.st && parent.st.queue) ? parent.st.queue : []

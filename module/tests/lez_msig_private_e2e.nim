@@ -49,6 +49,8 @@
 ## 14. on the successor, a time lock: a 2-of-2 removes Bob, who approves his own removal; the threshold
 ## falls to 1 of 1; the rotation is queued as an ordinary instruction and executed, after the lock, as
 ## a rotation; the second successor holds everything.
+## 15. adding a member (exo-7bb): Bob, out since 14 but still in the room, shares a LEZ account; Alice adds it
+## with a threshold of 2 through the private 1-of-1; her client seals him the secret and notes; a payment needs both.
 
 import std/[os, json, strutils, sequtils, times, options, httpclient]
 import stint
@@ -69,7 +71,7 @@ import ../src/wallet/lez_msig_private
 import ../src/wallet/msig_prover
 import ../src/settlement/settlement
 import ../src/coordination/[session, intent_events, intents, live, accounts, authorship, msig_room, msig_members,
-                            msig_rotation]
+                            msig_rotation, member_accounts]
 import ../src/lez/msig_gas                # feeAccountStatus
 import ./probes/live_room
 import ./probes/lez_funding
@@ -731,5 +733,71 @@ if v04:
     doAssert succ[0].readMsig(@[]).retired, "the first successor is retired in turn"
     echo "14. a time-locked 2-of-2 removed Bob: queued as an ordinary instruction, then executed as a rotation, ",
          int(epochTime() - started), " s; Alice alone, 1 of 1, holds the whole 4500 OK"
+
+    # ── 15. adding a member to a private multisig (exo-7bb) ──
+    # Bob left the multisig in 14 but not the room. He shares a LEZ account of his own (exo-1f9),
+    # Alice proposes adding it as his approval key with a threshold of 2, and the 1-of-1 settles it
+    # through the prover: a private configuration change on chain. Alice's client then seals the group
+    # secret and the newest notes to Bob (gmsAddsDue), and a payment needs both of them.
+    block:
+      let acct14 = successorAccount(rec14, succAcct, rd14.state)
+      r13.alice.publishAuthored(aliceKs, accountDiscloseEvent(successorDisclosure(acct14, "treasury"), ids13[0]))
+      let bobShared = discloseAccount(r13.bob, bobKs, "lez-account/0", Chain, name = "bob")
+      poll13()
+      let policy15 = "lez-msig@" & acct14.accountId
+      let d15 = LezMsigDriver(driverFor13(0)(policy15))
+      inc seqNo
+      let addP = newMsigProposal(r13.alice.roomEvents(), aliceKs, d15, succ2.readMsig(@[]).state,
+                                 MsigAction(kind: akConfig, changes: @[
+                                   MsigChange(kind: ccAddMember, member: MsigMember(key: bobShared.key, roles: RoleAll, weight: 1)),
+                                   MsigChange(kind: ccSetThreshold, threshold: 2)]),
+                                 uint64(epochTime() * 1000) + ProposalTtlMs)
+      let (addId, _) = liveMsigPropose(r13.alice, aliceKs, driverFor13(0), policy15, d15, addP, int64(epochTime()), seqNo, bindCtx())
+      poll13()
+      doAssert intentState(r13.alice.roomEvents(), driverFor13(0), addId) == "executable", "Alice alone is 1 of 1"
+      # the lock from 14 carries over: the add queues, then executes
+      let fa = settle14(0, succ2, d15, addId)
+      doAssert fa.status == fsFinal, $fa
+      r13.alice.publish(finalEvent(addId))
+      poll13()
+      succ2.refresh13(0)
+      let st15 = succ2.readMsig(@[]).state
+      doAssert st15.config.members.len == 2 and st15.config.threshold == 2 and st15.config.memberOf(bobShared.key).isSome,
+        "on chain: Alice and Bob's shared account, 2 of 2"
+      let added = successorAccount(rec14, succAcct, st15)
+      doAssert gmsAddsDue(r13.alice.roomEvents(), r13.topic, added, ids13[0]) == @[ids13[1]], "Alice's client owes Bob the secret"
+      doAssert groupSecretOf(r13.bob.roomEvents(), bobKs, r13.topic, rot14.createKey).isNone, "Bob holds no secret before"
+      r13.alice.sealGroupSecretTo(aliceKs, rot14.createKey, gms3, ids13[1])
+      let now15 = memberIdsNow(r13.alice.roomEvents(), r13.topic, added)
+      let ln = latestNote(r13.alice.roomEvents(), aliceKs, r13.topic, rot14.createKey, now15)
+      r13.alice.sealNoteTo(aliceKs, rot14.createKey, ln.n, ln.note, ln.hash, ids13[1], cursor = ln.cursor)
+      let fn = latestNote(r13.alice.roomEvents(), aliceKs, r13.topic, rot14.createKey, now15, kind = "feenote")
+      r13.alice.sealNoteTo(aliceKs, rot14.createKey, fn.n, fn.note, fn.hash, ids13[1], kind = "feenote")
+      poll13()
+      doAssert gmsAddsDue(r13.alice.roomEvents(), r13.topic, added, ids13[0]).len == 0, "once"
+      let bobGms = groupSecretOf(r13.bob.roomEvents(), bobKs, r13.topic, rot14.createKey, now15)
+      doAssert bobGms.isSome and bobGms.get == gms3, "Bob opens the group secret"
+      let bob15 = seam(1, rotProgram, gms3, hexToBytes(rot14.createKey), cer14, now15)
+      bob15.refresh13(1)
+      let rdB = bob15.readMsig(@[])
+      doAssert rdB.found and rdB.balance == 4500.u128 and rdB.state.config.threshold == 2, "Bob reads the multisig: 4500, 2 of 2"
+      echo "15. Alice added Bob's shared account through the private 1-of-1, 2 of 2 now; Bob opens the secret and reads 4500 OK"
+      # a payment proposed by Bob, with his shared account's key, and approved by Alice: both count
+      for i in 0 .. 1: (if i == 0: succ2.refresh13(0) else: bob15.refresh13(1))
+      let d15b = LezMsigDriver(driverFor13(1)(policy15))
+      inc seqNo
+      let pay15 = newMsigProposal(r13.bob.roomEvents(), bobKs, d15b, bob15.readMsig(@[]).state,
+                                  MsigAction(kind: akTransfer, to: recipient, amount: 1000.u128), uint64(epochTime() * 1000) + ProposalTtlMs)
+      let (payId, _) = liveMsigPropose(r13.bob, bobKs, driverFor13(1), policy15, d15b, pay15, int64(epochTime()), seqNo, bindCtx())
+      poll13()
+      doAssert intentState(r13.alice.roomEvents(), driverFor13(0), payId) != "executable", "Bob alone is 1 of 2"
+      doAssert liveContribute(r13.alice, aliceKs, driverFor13(0), payId, "", "", bindCtx(), uint64(epochTime())) == "executable"
+      let payeeBefore = rpc.getAccount(recipient).balance
+      let fp = settle14(1, bob15, d15b, payId)
+      doAssert fp.status == fsFinal, $fp
+      waitFor("the payee credited by the 2-of-2", proc(): bool = rpc.getAccount(recipient).balance == payeeBefore + 1000.u128, 120)
+      bob15.refresh13(1)
+      doAssert bob15.readMsig(@[]).balance == 3500.u128
+      echo "    Bob proposed with his shared account, Alice approved, Bob's client proved and settled 1000 OK"
 
 echo "lez_msig_private_e2e: all passed"

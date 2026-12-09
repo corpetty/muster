@@ -4804,14 +4804,17 @@ proc musterLezMsigStateRead(acct: string): string =
       except CatchableError: discard
     # each member as the room names them, for "Remove" (D19)
     var names = newJObject()
+    var memberIds = newJArray()      # who is in it, by room identity: "Add" offers everyone else (exo-7bb)
     for m in r.state.config.members:
       let who = msigMemberOf(ContributorPrefix & msigbytes.hexOf(m.key))
-      if who.len > 0: names[msigbytes.hexOf(m.key)] = %memberName(who, myIds())
+      if who.len > 0:
+        names[msigbytes.hexOf(m.key)] = %memberName(who, myIds())
+        memberIds.add %who
     $(%*{"account": a.id, "private": la.private, "epoch": $r.state.epoch, "nonceBase": $r.state.nonceBase, "balance": $r.balance,
          "config": msigbytes.configJson(r.state.config), "myKey": msigbytes.hexOf(me),
          "queue": queue, "height": $r.height, "fee": fee,
          # D19: whether removing a member rotates it (a private one whose program can)
-         "rotates": rotates, "names": names,
+         "rotates": rotates, "names": names, "memberIds": memberIds,
          # its deliberation's chat group (exo-7a5): null until this client has seen chat_module
          "chat": gChatStatus.getOrDefault(ck, newJNull())})
   except CatchableError as e: $(%*{"error": "sequencer-unreachable", "detail": e.msg})
