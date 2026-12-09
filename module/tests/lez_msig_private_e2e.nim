@@ -739,6 +739,12 @@ if v04:
     # Alice proposes adding it as his approval key with a threshold of 2, and the 1-of-1 settles it
     # through the prover: a private configuration change on chain. Alice's client then seals the group
     # secret and the newest notes to Bob (gmsAddsDue), and a payment needs both of them.
+    # each member's driver as the module builds it: the room's lez-msig accounts reconciled to the
+    # configuration changes executed since their disclosure (reconcileLezMsig), so an added member counts
+    proc driverFor15(i: int): DriverFor =
+      result = proc(kind: string): Driver =
+        let evs = ss[i].roomEvents()
+        driverForPolicy(kind, reconcileLezMsig(evs, reduceAccounts(evs)), proc(k: string): Driver = newUnsupportedDriver(k))
     block:
       let acct14 = successorAccount(rec14, succAcct, rd14.state)
       r13.alice.publishAuthored(aliceKs, accountDiscloseEvent(successorDisclosure(acct14, "treasury"), ids13[0]))
@@ -764,7 +770,10 @@ if v04:
       let st15 = succ2.readMsig(@[]).state
       doAssert st15.config.members.len == 2 and st15.config.threshold == 2 and st15.config.memberOf(bobShared.key).isSome,
         "on chain: Alice and Bob's shared account, 2 of 2"
-      let added = successorAccount(rec14, succAcct, st15)
+      # the account as the room disclosed it, before the add: the room's fold applies the executed add
+      # to it, as a member's module does (msig_members, Reconcile)
+      let added = acct14
+      doAssert memberIdsNow(r13.alice.roomEvents(), r13.topic, added) == @[ids13[0], ids13[1]], "the room counts Bob in"
       doAssert gmsAddsDue(r13.alice.roomEvents(), r13.topic, added, ids13[0]) == @[ids13[1]], "Alice's client owes Bob the secret"
       doAssert groupSecretOf(r13.bob.roomEvents(), bobKs, r13.topic, rot14.createKey).isNone, "Bob holds no secret before"
       r13.alice.sealGroupSecretTo(aliceKs, rot14.createKey, gms3, ids13[1])
@@ -784,14 +793,15 @@ if v04:
       echo "15. Alice added Bob's shared account through the private 1-of-1, 2 of 2 now; Bob opens the secret and reads 4500 OK"
       # a payment proposed by Bob, with his shared account's key, and approved by Alice: both count
       for i in 0 .. 1: (if i == 0: succ2.refresh13(0) else: bob15.refresh13(1))
-      let d15b = LezMsigDriver(driverFor13(1)(policy15))
+      let d15b = LezMsigDriver(driverFor15(1)(policy15))
       inc seqNo
       let pay15 = newMsigProposal(r13.bob.roomEvents(), bobKs, d15b, bob15.readMsig(@[]).state,
                                   MsigAction(kind: akTransfer, to: recipient, amount: 1000.u128), uint64(epochTime() * 1000) + ProposalTtlMs)
-      let (payId, _) = liveMsigPropose(r13.bob, bobKs, driverFor13(1), policy15, d15b, pay15, int64(epochTime()), seqNo, bindCtx())
+      let (payId, _) = liveMsigPropose(r13.bob, bobKs, driverFor15(1), policy15, d15b, pay15, int64(epochTime()), seqNo, bindCtx())
       poll13()
-      doAssert intentState(r13.alice.roomEvents(), driverFor13(0), payId) != "executable", "Bob alone is 1 of 2"
-      doAssert liveContribute(r13.alice, aliceKs, driverFor13(0), payId, "", "", bindCtx(), uint64(epochTime())) == "executable"
+      doAssert intentState(r13.alice.roomEvents(), driverFor15(0), payId) != "executable", "Bob alone is 1 of 2"
+      let got15 = liveContribute(r13.alice, aliceKs, driverFor15(0), payId, "", "", bindCtx(), uint64(epochTime()))
+      doAssert got15 == "executable", "Alice's approval of Bob's proposal: " & got15
       let payeeBefore = rpc.getAccount(recipient).balance
       let fp = settle14(1, bob15, d15b, payId)
       doAssert fp.status == fsFinal, $fp
