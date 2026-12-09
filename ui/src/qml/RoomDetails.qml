@@ -209,6 +209,7 @@ Rectangle {
                     // a private multisig's prover, when it is missing (exo-c0c)
                     packageRequests: details.room.packageRequests
                     onPackageInstallRequested: function (pkg) { details.room.packageInstallRequested(pkg); }
+                    onLezMsigUseRequested: function (account) { if (details.room.backend) details.room.backend.setPolicy("lez-msig@" + account); }
                     onLezMsigProposeRequested: function (account, actionJson) {
                         if (!details.room.backend) return;
                         // a proposal goes out from the room's policy: make it this multisig first
