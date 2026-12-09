@@ -18,15 +18,16 @@
     # git+file path derived from $(CURDIR) (portable, computed at build time) and disables
     # the eval cache, making .run/runner a deterministic function of the committed tree.
     muster_module.url = "git+file:../?dir=module";
-    # ADR-013: build the UI on a basecamp-COHERENT builder instead of following
-    # muster_module's Nim-cdylib builder, so the generated client + QtRO view-glue
-    # compile against basecamp's own cpp-sdk/qt-sdk/protocol and ABI-match its
-    # host (exo-c6a). Pinned to the builder Basecamp 0.4.0's own apps build with
-    # (logos-package-manager-ui 6a84d7f, logos-app-manager-ui ae5a7c0): it builds the
-    # backend as the core module muster_ui_backend (`"backend": "module"`, exo-c67),
-    # and `nix run` hands the app to Basecamp's own `dev` command instead of
-    # logos-standalone-app.
-    logos-module-builder.url = "github:logos-co/logos-module-builder/c1572d8fab858151e2547c752a856dc96215c290";
+    # ONE builder for the module and the UI (docs/design/build-streamline.md, change 2). ADR-013
+    # asks that the UI build on a basecamp-COHERENT builder, so the generated client + QtRO
+    # view-glue compile against basecamp's own cpp-sdk/qt-sdk/protocol and ABI-match its host
+    # (exo-c6a). muster_module's builder is that: logos-co/c1572d8f (the builder Basecamp
+    # 0.4.0's own apps build with, which builds the backend as the core module
+    # muster_ui_backend, `"backend": "module"`, exo-c67) plus two commits that touch only the
+    # Nim path, with cpp-sdk, logos-module and plugin-qt pinned to the set Basecamp 0.4.0's own
+    # flake.lock names rather than the builder's newer ones. Following it, the UI builds on
+    # the host's exact SDK set too, and this lock holds one builder tree instead of two.
+    logos-module-builder.follows = "muster_module/logos-module-builder";
     # intents_module's contract (contracts/intents.lidl) for the backend's
     # modules().bind_intents() (exo-c67): Package Manager answers packages.install and
     # packages.show only through intents_module since Basecamp 0.4, so the backend asks
