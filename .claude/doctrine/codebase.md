@@ -155,6 +155,27 @@ about whether that memory works, so it applies even where builds run uncapped.
   after a reset, check `journalctl --list-boots` and the previous boot's tail
   (`journalctl -b -1 -n 40`) before debugging a mysterious failure.
 
+## Writing to logos-co (muster)
+
+This section is muster's own; it is not in exophial's seed.
+
+Never write to the `logos-co` GitHub organization, in any of its repositories, with three
+exceptions, all from the operator on 2026-12-09:
+
+- a comment on an issue;
+- an issue we opened, and changes to it;
+- a pull request we open, and changes to it.
+
+Nothing else: no edit to an issue or pull request someone else opened, no push to a `logos-co`
+branch, no labels, reviews or releases. The accepted RFP-005 proposal (`logos-co/rfp#299`) is the
+case that set the rule: its Progress section is the operator's to post, so draft the text and hand
+it over. An upstream change goes through a fork (`corpetty/logos-*`) and a pull request.
+
+Even the allowed writes speak for the operator in public, so confirm each one with them first
+as with any outward-facing action. This session's GitHub access may not reach `logos-co` at all;
+never ask to attach one of its repositories with write access for anything outside the three
+exceptions.
+
 ## Side repos (muster)
 
 This section is muster's own; it is not in exophial's seed.
