@@ -34,12 +34,13 @@
     # there. The file only: nothing of intents_module is built or bundled. Basecamp 0.4.0's rev.
     logos-intents-module.url = "github:logos-co/logos-intents-module/76b1901b9dd6d76991ba58c1bdae78708354a8b8";
     logos-intents-module.inputs.logos-module-builder.follows = "logos-module-builder";
-    # The host the runner (`.#runner`, `make build`) runs the app in (exo-c67): Basecamp
-    # 0.4.0 in standalone mode, the release Muster is built for. The builder's own `nix run`
-    # asks Basecamp's `dev` command to build and resolve everything at launch; the runner
-    # does that once, at build time, so a self-test starting three instances builds nothing.
-    # Not followed: Basecamp keeps its own coherent stack. The 0.4.0 tag.
-    logos-basecamp.url = "github:logos-co/logos-basecamp/4ae39f36da61b9b0dda3d0ac3aecaf1eba73f40c";
+    # The runner's host is Basecamp 0.4.0's RELEASE AppImage, the binary users run, fetched by
+    # hash (below, `basecampRelease`) and extracted: nothing of Basecamp is evaluated or built
+    # (docs/design/build-streamline.md, "the release as the runner's host"). Its standalone mode
+    # (--module, --modules-dir) is in every build. A release loads only portable packages, so
+    # the runner installs Muster and its dependencies portable, with the portable lgpm this
+    # release's Package Manager links (infra/basecamp/release-0.4.0.env's LGPM_FLAKE).
+    logos-package-manager.url = "github:logos-co/logos-package-manager/88fd48e985fb566b2dfd50b1a5b69b3264a7125e";
     # Every Logos dependency the runner bundles (delivery and the RLN modules it needs, lez_core,
     # keystore, signer_manager, eth_rpc, tx_sender, fee, storage) and lez-msig's two provers come
     # in as BINARIES, from muster_module's binDeps: each its released .lgx (module/deps/deps.json)
@@ -100,35 +101,52 @@
 
       nixpkgs = logos-module-builder.inputs.nixpkgs;
 
-      # `.#runner`: the app in Basecamp 0.4.0's standalone mode (exo-c67), exposed as a
-      # buildable PACKAGE so `make build` builds all of it ahead. The same launch as the
-      # builder's `nix run` (Basecamp's `dev` command: `--module <the app's install root>
-      # --modules-dir <its dependencies, installed>`), resolved here at build time instead
-      # of at every launch: the dependency closure is the builder's (collectModuleDeps, what
-      # it hands `dev` as --dep-package), installed into one root by Basecamp's own
-      # nix/devDeps.nix with its lgpm. muster_ui's backend runs as the core module
-      # muster_ui_backend beside muster_module. Arguments (--user-dir) pass through.
-      basecamp = inputs.logos-basecamp;
+      # The Basecamp release the runner hosts the app in: infra/basecamp/release-0.4.0.env's
+      # BASECAMP_URL and BASECAMP_SHA256 (SHA256SUMS.txt's), which must agree with these.
+      basecampRelease = {
+        version = "0.4.0";
+        url = "https://github.com/logos-co/logos-basecamp/releases/download/0.4.0/logos-basecamp-x86_64.AppImage";
+        sha256 = "df56b2420534f82ca76c597b808efced050c248e95aed6444ea4a7b642e06593";
+      };
+
+      # `.#runner`: the app in the Basecamp release's standalone mode (exo-c67), exposed as a
+      # buildable PACKAGE so `make build` builds all of it ahead: `LogosBasecamp --module <the
+      # app's portable install root> --modules-dir <its dependencies, installed portable>`.
+      # The dependency closure is the builder's (collectModuleDeps, portable: each input's
+      # lgx-portable), installed into one root with the release's lgpm. muster_ui's backend
+      # runs as the core module muster_ui_backend beside muster_module. Arguments (--user-dir)
+      # pass through. x86_64-linux only: the release AppImage is.
       runnerPkg = system:
         let
           pkgs = import nixpkgs { inherit system; };
-          deps = logos-module-builder.lib.common.collectModuleDeps { } system uiInputs
-            runnerUi.config.dependencies;
-          depsRoot = import "${basecamp}/nix/devDeps.nix" {
-            inherit pkgs system;
-            lgpm = basecamp.inputs.logos-package-manager.packages.${system}.cli;
-          } {
-            packages = pkgs.lib.mapAttrsToList (name: package: { inherit name package; }) deps;
-            exclude = [ "muster_ui" ];
+          basecamp = pkgs.appimageTools.extractType2 {
+            pname = "logos-basecamp";
+            inherit (basecampRelease) version;
+            src = pkgs.fetchurl { inherit (basecampRelease) url sha256; };
           };
+          lgpm = inputs.logos-package-manager.packages.${system}.cli-portable;
+          deps = logos-module-builder.lib.common.collectModuleDeps { portable = true; } system
+            uiInputs runnerUi.config.dependencies;
+          depsRoot = pkgs.runCommand "muster-runner-deps" { nativeBuildInputs = [ lgpm ]; } ''
+            mkdir -p $out/modules $out/plugins
+            ${pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (name: package: ''
+              for f in ${package}/*.lgx; do
+                lgpm --modules-dir $out/modules --ui-plugins-dir $out/plugins --allow-unsigned \
+                  install --file "$f" >/dev/null
+              done
+              [ -d $out/modules/${name} ] || [ -d $out/plugins/${name} ] || {
+                echo "runner deps: ${name} did not install from ${package}" >&2; exit 1; }
+            '') deps)}
+          '';
         in pkgs.writeShellScriptBin "muster-ui" ''
-          exec ${basecamp.packages.${system}.app-standalone}/bin/LogosBasecamp \
-            --module ${runnerUi.packages.${system}.install} --modules-dir ${depsRoot} "$@"
+          exec ${basecamp}/AppRun \
+            --module ${runnerUi.packages.${system}.install-portable} --modules-dir ${depsRoot} "$@"
         '';
     in
       base // {
         packages = builtins.mapAttrs
-          (system: sysPkgs: sysPkgs // { runner = runnerPkg system; })
+          (system: sysPkgs: sysPkgs // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+            runner = runnerPkg system; })
           base.packages;
       };
 }
