@@ -97,20 +97,24 @@ ui_fleet_config() {
 
 # ui_peer_config <hub log> — the config for each instance launched after the first, once
 # the first has had time to come up. On a fleet that is the fleet's config, after 3 s.
-# Locally it waits up to 30 s for the hub's node to start, reads its address from
-# delivery's "Started libp2p node" line, and dials it; exit 1 if the hub never started.
+# Locally it waits up to 30 s for the hub's node to start, reads its address, and dials
+# it; exit 1 if the hub never started. logos-delivery up to v0.40 logs "Started libp2p node"
+# with the full peer id and listen addresses; v0.41 (delivery_module 0.4.0 as the catalogue
+# serves it since 2026-12-01) logs "Libp2p node started" with the peer id cut short, so the
+# address is read from its "Starting switch for peer" line, once the node has started.
 ui_peer_config() {
   local hublog="$1" addr="" i
   if [ "$MUSTER_FLEET" != local ]; then sleep 3; ui_fleet_config; return; fi
   for i in $(seq 1 60); do
-    addr=$(grep -a -m1 'Started libp2p node' "$hublog" 2>/dev/null | python3 -c '
+    grep -a -q -E 'Started libp2p node|Libp2p node started' "$hublog" 2>/dev/null &&
+    addr=$(grep -a -m1 -E 'Started libp2p node|Starting switch for peer' "$hublog" 2>/dev/null | python3 -c '
 import re, sys
 m = re.search(r"peerId: (16U\w+), listenAddrs: \[(/ip4/[^/]+/tcp/\d+)", sys.stdin.read())
 print(m.group(2) + "/p2p/" + m.group(1) if m else "")')
     [ -n "$addr" ] && break
     sleep 0.5
   done
-  [ -n "$addr" ] || { echo "the local hub's node never started (no 'Started libp2p node' in $hublog)" >&2; exit 1; }
+  [ -n "$addr" ] || { echo "the local hub's node never started (no 'Started libp2p node' or 'Libp2p node started' in $hublog)" >&2; exit 1; }
   ui_local_config "$addr"
 }
 
