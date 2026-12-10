@@ -1,7 +1,7 @@
 # Streamlining the Muster build
 
-Status: proposal, spiked 2026-12-09/10 (exo-6f0) on `spike/binary-deps-040` (changes 1, 2
-and 3, all built and green on bugger), branched from
+Status: changes 1, 2 and 3 built and green on bugger, 2026-12-10 (exo-6f0,
+`spike/binary-deps-040`), branched from
 `origin/main` at `aaad365f` (Muster 0.9.1, Basecamp 0.4.0). An earlier spike on November's
 `main` (`spike/binary-deps`, Basecamp 0.3.2) is superseded; its one lasting lesson is the
 measuring method below.
@@ -152,15 +152,18 @@ runner had been testing a delivery users do not get; it now tests the one they d
 **Also changed:** `scripts/lib/ui-dev.sh` reads the release's `AppRun` from the runner's
 launch line as it read `bin/LogosBasecamp`.
 
-**Still to do before this lands:**
-- `infra/basecamp/release-0.4.0.env` and `ui/flake.nix`'s `basecampRelease` pin the same
-  AppImage twice; one should be read from the other, or checked against it
-  (`scripts/check-run-targets.py`).
-- `module/deps/default.nix`'s dev-variant repack (`lgx`) has no user left in the runner;
-  drop it unless something else reads `packages.<sys>.lgx`.
-- `make build` on a machine whose user is not a trusted nix user (bugger) compiles
-  `muster_module`, `muster_ui` and lgpm locally, since `cache.nix.logos.co` is ignored there.
-- The Nim UI's runner (`make build-nim`, exo-607) reuses this runner's modules; not checked.
+**Landing it** (`7c29c1ab`):
+- `scripts/check-run-targets.py` (pre-commit, CI) holds `ui/flake.nix`'s `basecampRelease`
+  and its lgpm rev equal to `infra/basecamp/release-<version>.env`, which the flake (evaluated
+  as `path:ui`) cannot read.
+- The Nim UI's runner (`make build-nim`, exo-607) took the C++ runner's modules, now
+  portable; its own liblogos is a dev build. `ui#runner-modules-dev` installs the same set
+  from each stub's `-dev` repack (`module/deps/default.nix` `lgx`, kept for it) with the dev
+  lgpm, and `scripts/build-runner-nim.sh` builds that.
+- `scripts/catalog-release.sh` and `lgx-variants.yml` no longer override the provers' inputs.
+- `make build` on a machine whose user is not a trusted nix user (bugger) still compiles
+  `muster_module`, `muster_ui` and lgpm locally: `cache.nix.logos.co` is ignored there. That
+  is the machine's nix configuration, not this change.
 
 ## Later
 

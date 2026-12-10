@@ -11,11 +11,13 @@
 # Each .lgx is the release Logos Official (or muster-v0.9.1) published, pinned by
 # ./deps.json (url + sha256). No dependency's source flake is fetched or evaluated.
 #
-# The runner's host is Basecamp's app-standalone, a DEV build: its lgpm and liblogos accept
-# only a `<platform>-dev` variant. A release carries portable variants only, so `lgx` is the
-# release rebuilt by logos-package's own `lgx` tool into a single dev variant holding this
-# system's portable payload (the hash tree recomputed, as nix-bundle-lgx's dual packages
-# are). `lgx-portable` is the release cut down to this system's variant.
+# `lgx-portable` is the release cut down to this system's variant: what the runner installs,
+# since its host is Basecamp's release (ui/flake.nix, `.#runner`). `lgx` is for a host whose
+# liblogos is a DEV build, which loads only a `<platform>-dev` variant: the Nim UI's runner
+# (ui#runner-modules-dev, scripts/build-runner-nim.sh). A release carries portable variants
+# only, so `lgx` is the release rebuilt by logos-package's own `lgx` tool into a single dev
+# variant holding this system's portable payload (the hash tree recomputed, as
+# nix-bundle-lgx's dual packages are).
 { nixpkgs, systems, lgxTool }:
 let
   lib = nixpkgs.lib;

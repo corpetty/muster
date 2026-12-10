@@ -2,10 +2,10 @@
   description = "muster-ui — QML view + C++ backend calling muster_module through the logos API (P4 loading spike)";
 
   inputs = {
-    # The muster core module — kept as an input ONLY so its published `.lidl`
-    # output (packages.<sys>.lidl, a copy of the committed muster.lidl) is read
-    # to generate the typed modules().muster_module client. Its own plugin is
-    # built by its own flake (the Nim-cdylib builder) and is NOT rebuilt here.
+    # The muster core module: its published `.lidl` (packages.<sys>.lidl, a copy of the
+    # committed muster.lidl) generates the typed modules().muster_module client, its package
+    # is in the runner's module set, its builder is this flake's too (change 2 below), and
+    # its `binDeps` output is every other dependency, as a released .lgx (module/deps/).
     # git+file (not path:) so only the git-TRACKED tree is read — a path: input
     # copies untracked build symlinks/scratch, which changes muster_module's
     # derivation and breaks its Nim build (pkg/results). Tracked tree == what
