@@ -161,6 +161,8 @@ launch line as it read `bin/LogosBasecamp`.
   from each stub's `-dev` repack (`module/deps/default.nix` `lgx`, kept for it) with the dev
   lgpm, and `scripts/build-runner-nim.sh` builds that.
 - `scripts/catalog-release.sh` and `lgx-variants.yml` no longer override the provers' inputs.
+- At `423b3a7d`, on bugger: `make build` and `MUSTER_FLEET=local scripts/ui-parity.sh`, 13/13
+  green; `make build-nim` and the same suite with `MUSTER_UI=nim`, 13/13 green.
 - `make build` on a machine whose user is not a trusted nix user (bugger) still compiles
   `muster_module`, `muster_ui` and lgpm locally: `cache.nix.logos.co` is ignored there. That
   is the machine's nix configuration, not this change.
