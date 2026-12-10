@@ -102,20 +102,45 @@
       nixpkgs = logos-module-builder.inputs.nixpkgs;
 
       # The Basecamp release the runner hosts the app in: infra/basecamp/release-0.4.0.env's
-      # BASECAMP_URL and BASECAMP_SHA256 (SHA256SUMS.txt's), which must agree with these.
+      # BASECAMP_URL and BASECAMP_SHA256 (SHA256SUMS.txt's). This flake cannot read that file,
+      # so scripts/check-run-targets.py (pre-commit, CI) holds the two copies, and the lgpm
+      # pin above, equal.
       basecampRelease = {
         version = "0.4.0";
         url = "https://github.com/logos-co/logos-basecamp/releases/download/0.4.0/logos-basecamp-x86_64.AppImage";
         sha256 = "df56b2420534f82ca76c597b808efced050c248e95aed6444ea4a7b642e06593";
       };
 
+      # The app's dependency closure (collectModuleDeps: muster_module from its input, every
+      # other module from muster_module's binDeps, each package's own dependencies with it),
+      # installed into one root for standalone mode's `--modules-dir`. `portable`: the
+      # release's portable variants, with the release's own portable lgpm, as a release
+      # Basecamp loads them. Otherwise the `-dev` variants with the dev lgpm, for a host whose
+      # liblogos is a dev build: the Nim UI's runner (scripts/build-runner-nim.sh, exo-607).
+      modulesRoot = system: portable:
+        let
+          pkgs = import nixpkgs { inherit system; };
+          lgpm = inputs.logos-package-manager.packages.${system}.${if portable then "cli-portable" else "cli"};
+          deps = logos-module-builder.lib.common.collectModuleDeps { inherit portable; } system
+            uiInputs runnerUi.config.dependencies;
+        in pkgs.runCommand "muster-runner-modules${if portable then "" else "-dev"}"
+          { nativeBuildInputs = [ lgpm ]; } ''
+          mkdir -p $out/modules $out/plugins
+          ${pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (name: package: ''
+            for f in ${package}/*.lgx; do
+              lgpm --modules-dir $out/modules --ui-plugins-dir $out/plugins --allow-unsigned \
+                install --file "$f" >/dev/null
+            done
+            [ -d $out/modules/${name} ] || [ -d $out/plugins/${name} ] || {
+              echo "runner modules: ${name} did not install from ${package}" >&2; exit 1; }
+          '') deps)}
+        '';
+
       # `.#runner`: the app in the Basecamp release's standalone mode (exo-c67), exposed as a
       # buildable PACKAGE so `make build` builds all of it ahead: `LogosBasecamp --module <the
       # app's portable install root> --modules-dir <its dependencies, installed portable>`.
-      # The dependency closure is the builder's (collectModuleDeps, portable: each input's
-      # lgx-portable), installed into one root with the release's lgpm. muster_ui's backend
-      # runs as the core module muster_ui_backend beside muster_module. Arguments (--user-dir)
-      # pass through. x86_64-linux only: the release AppImage is.
+      # muster_ui's backend runs as the core module muster_ui_backend beside muster_module.
+      # Arguments (--user-dir) pass through. x86_64-linux only: the release AppImage is.
       runnerPkg = system:
         let
           pkgs = import nixpkgs { inherit system; };
@@ -124,29 +149,15 @@
             inherit (basecampRelease) version;
             src = pkgs.fetchurl { inherit (basecampRelease) url sha256; };
           };
-          lgpm = inputs.logos-package-manager.packages.${system}.cli-portable;
-          deps = logos-module-builder.lib.common.collectModuleDeps { portable = true; } system
-            uiInputs runnerUi.config.dependencies;
-          depsRoot = pkgs.runCommand "muster-runner-deps" { nativeBuildInputs = [ lgpm ]; } ''
-            mkdir -p $out/modules $out/plugins
-            ${pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (name: package: ''
-              for f in ${package}/*.lgx; do
-                lgpm --modules-dir $out/modules --ui-plugins-dir $out/plugins --allow-unsigned \
-                  install --file "$f" >/dev/null
-              done
-              [ -d $out/modules/${name} ] || [ -d $out/plugins/${name} ] || {
-                echo "runner deps: ${name} did not install from ${package}" >&2; exit 1; }
-            '') deps)}
-          '';
         in pkgs.writeShellScriptBin "muster-ui" ''
           exec ${basecamp}/AppRun \
-            --module ${runnerUi.packages.${system}.install-portable} --modules-dir ${depsRoot} "$@"
+            --module ${runnerUi.packages.${system}.install-portable} --modules-dir ${modulesRoot system true} "$@"
         '';
     in
       base // {
         packages = builtins.mapAttrs
-          (system: sysPkgs: sysPkgs // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
-            runner = runnerPkg system; })
+          (system: sysPkgs: sysPkgs // { runner-modules-dev = modulesRoot system false; }
+            // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") { runner = runnerPkg system; })
           base.packages;
       };
 }
