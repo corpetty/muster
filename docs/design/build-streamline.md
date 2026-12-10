@@ -1,6 +1,7 @@
 # Streamlining the Muster build
 
-Status: proposal, spiked 2026-12-09/10 (exo-6f0) on `spike/binary-deps-040`, branched from
+Status: proposal, spiked 2026-12-09/10 (exo-6f0) on `spike/binary-deps-040` (changes 1, 2
+and 3, all built and green on bugger), branched from
 `origin/main` at `aaad365f` (Muster 0.9.1, Basecamp 0.4.0). An earlier spike on November's
 `main` (`spike/binary-deps`, Basecamp 0.3.2) is superseded; its one lasting lesson is the
 measuring method below.
@@ -109,31 +110,57 @@ Basecamp 0.4.0 hosts (ADR-013), and the Basecamp check below confirms it loads.
 - Changes 1 and 2 do what they were meant to: lock files about 12× smaller, no dependency
   source fetched or evaluated, each package evaluating in about 5 s under 1.5 GB, one
   builder, and a runner that tests the very binaries Basecamp users install.
-- **They do not bring the runner's evaluation under a small cap.** On 0.4.0 the floor is
+- **They do not bring the runner's evaluation under a small cap** (change 3 does). On 0.4.0 the floor is
   Basecamp's own dev host: evaluating it alone needs about 6 GB on bean, and the runner
   needs 5 GB with everything else removed. (On the November build the same runner fit under
   768 MB; Basecamp 0.4.0's dev host is what grew.) Nor do they shrink the runner on disk:
   the host is most of it.
 
-## Next: the release AppImage as the runner's host (proposed, not spiked)
+## Change 3: the release AppImage as the runner's host (`497432a0`)
 
-The runner would launch Basecamp 0.4.0's **release AppImage**, fetched by hash from
-`infra/basecamp/release-0.4.0.env`, instead of building Basecamp from source:
+The runner launched a source build of Basecamp at its 0.4.0 tag. It now launches the
+**release AppImage**, fetched by its `SHA256SUMS.txt` hash and extracted with nixpkgs'
+`appimageTools.extractType2`, so nothing of Basecamp is evaluated or built, and the
+self-tests run Muster in the binary users run. A release loads only portable packages, so
+the runner installs `muster_ui`'s `install-portable` and every dependency's `lgx-portable`
+(`collectModuleDeps { portable = true; }`) with the release's own portable lgpm (`88fd48e`).
+The `logos-basecamp` input is gone. The release's `AppRun` passes its arguments to
+`LogosBasecamp`, whose standalone mode (`--module`, `--modules-dir`) every build compiles in,
+and it carries Qt's offscreen platform. The runner exists for x86_64-linux only, as the
+AppImage does.
 
-- **No evaluation and no compile of Basecamp**: a fixed-output fetch. The runner's
-  evaluation is then `muster_module` plus `muster_ui` plus the stubs, which change 1 put at
-  about 5 s each.
-- **It is what users run.** The self-tests would test Muster in the shipping host, not a
-  dev build of it.
-- **Muster and its dependencies are then portable packages**: `lgx-portable` stubs installed
-  with the release's lgpm (`cli-portable`), as `scripts/basecamp-profile.sh` does today. The
-  dev-variant repack in `deps/default.nix` goes away.
-- Standalone mode (`--module`, `--modules-dir`) is compiled into every Basecamp build,
-  release included. The self-tests drive the runner through its log and Muster's own
-  autopilot (`scripts/lib/ui-build.sh`), not the inspector, which release builds turn off.
+| | `main` | changes 1+2 | change 3 |
+|---|---|---|---|
+| `ui/flake.lock` | 10.7 MB, 14,923 nodes | 856 KB, 1,332 nodes | **72 KB, 119 nodes**, 2 nixpkgs revs |
+| eval `ui#runner`, smallest cap | 6 GB, 89 s (bugger) | 5 GB, 58 s (bugger) | **2 GB, 7.7 s** (bean; killed at 1.5 GB) |
+| runner closure | 3.4 GiB | 3.4 GiB, 385 paths | **1.7 GiB, 11 paths**: the release 881 MB, the dependencies 874 MB, `muster_ui` 20 MB |
+| Basecamp built from source | yes, not in the Logos cache | yes | **no**: a 299 MB fetch, extracted in about a minute |
 
-To check: that the release's standalone mode takes `--module <install root>` as the dev
-build does, and that `ui-parity.sh` passes against it.
+**The UI parity suite is green on it** (bugger, `MUSTER_FLEET=local scripts/ui-parity.sh`,
+13 of 13): card, install, infra-safe, infra-threshold, audit, relaunch, leave and room-copy at
+`df169735`; two-instance, invite, charter, split-btc and split at `de977288`, after one fix
+to the harness (below), with foundry from `nix shell nixpkgs#foundry`.
+
+**What the suite caught.** The four tests that start a second instance went red at first:
+the local hub's address is read from delivery's "Started libp2p node" line, and the
+`delivery_module` 0.4.0 the catalogue serves since its republication on 2026-12-01 bundles
+logos-delivery v0.41, which logs "Libp2p node started" with the peer id cut short. `main`'s
+source pin is v0.40. `ui_peer_config` (`scripts/lib/ui-build.sh`) now reads the address from
+the "Starting switch for peer" line once the node has started, and still reads v0.40's. The
+runner had been testing a delivery users do not get; it now tests the one they do.
+
+**Also changed:** `scripts/lib/ui-dev.sh` reads the release's `AppRun` from the runner's
+launch line as it read `bin/LogosBasecamp`.
+
+**Still to do before this lands:**
+- `infra/basecamp/release-0.4.0.env` and `ui/flake.nix`'s `basecampRelease` pin the same
+  AppImage twice; one should be read from the other, or checked against it
+  (`scripts/check-run-targets.py`).
+- `module/deps/default.nix`'s dev-variant repack (`lgx`) has no user left in the runner;
+  drop it unless something else reads `packages.<sys>.lgx`.
+- `make build` on a machine whose user is not a trusted nix user (bugger) compiles
+  `muster_module`, `muster_ui` and lgpm locally, since `cache.nix.logos.co` is ignored there.
+- The Nim UI's runner (`make build-nim`, exo-607) reuses this runner's modules; not checked.
 
 ## Later
 
