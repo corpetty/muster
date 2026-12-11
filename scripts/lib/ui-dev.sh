@@ -2,7 +2,7 @@
 # A dev runner: an existing runner's compiled code with THIS tree's QML (exo-720.2).
 # Sourced by scripts/ui-screenshot.sh; never executed.
 #
-# The runner is Basecamp 0.4.0's standalone mode (exo-c67): `LogosBasecamp --module
+# The runner is Basecamp 0.4.0's standalone mode (exo-c67; the release AppImage's AppRun since exo-6f0): `LogosBasecamp --module
 # <install root> --modules-dir <its dependencies>`, the view loaded from the install root's
 # plugins/muster_ui (qml/Main.qml beside muster_ui_backend_plugin.so). So a QML-only change
 # needs no `make build`: copy that plugin dir, this tree's ui/src/qml in its qml/, into an
@@ -26,7 +26,7 @@ ui_dev_resolve() {
   python3 - "$w" <<'EOF'
 import re, sys
 t = open(sys.argv[1]).read()
-m = re.search(r'exec\s+(\S+/bin/LogosBasecamp)\s+\\?\s*--module\s+(\S+)\s+--modules-dir\s+(\S+)', t)
+m = re.search(r'exec\s+(\S+/(?:bin/LogosBasecamp|AppRun))\s+\\?\s*--module\s+(\S+)\s+--modules-dir\s+(\S+)', t)
 if not m:
     sys.exit("ui_dev_resolve: cannot read the Basecamp launch line from " + sys.argv[1])
 print(m.group(1), m.group(3), m.group(2) + "/plugins/muster_ui")

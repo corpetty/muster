@@ -15,7 +15,8 @@
 UI       := ui
 # The private lez-msig's provers in the runner (exo-cc7): lez_msig_module (programs/lez-msig) for
 # a LEZ v0.3 zone and lez_msig_v04_module (programs/lez-msig/lez04) for a v0.4 one, side by side;
-# muster_module calls the one its zone needs.
+# muster_module calls the one its zone needs. The runner takes both from their release
+# (module/deps/deps.json); rebuild and re-pin them when programs/lez-msig changes.
 RUN_DIR  ?= $(CURDIR)/.run/muster
 
 # cache.nix.logos.co as a substituter (the invoking user is not a trusted nix
@@ -57,9 +58,8 @@ SEED      ?=
 .PHONY: help run run-fleet build build-nim build-lgx appimage clean clean-peer
 
 # Which UI build run / run-fleet launch, as the self-tests choose it (scripts/lib/ui-build.sh):
-# cpp (default) the C++ backend in Basecamp 0.4.0's standalone mode, built by `make build`
-# (exo-c67: `nix run` in ui/ would build Basecamp's dev command and resolve every dependency
-# at each launch); nim the Nim UI on seaqt (exo-607, ADR-019), after `make build-nim`. Both
+# cpp (default) the C++ backend in the Basecamp 0.4.0 release's standalone mode, built by
+# `make build` (exo-c67, exo-6f0: the release AppImage itself, nothing of Basecamp built); nim the Nim UI on seaqt (exo-607, ADR-019), after `make build-nim`. Both
 # take the same --user-dir and environment.
 MUSTER_UI ?= cpp
 LAUNCH_cpp = test -x $(CURDIR)/.run/runner/bin/muster-ui || { echo "build the runner first: make build"; exit 1; };
@@ -73,7 +73,7 @@ help:
 	@echo "make run                 launch muster in Basecamp 0.4.0's standalone mode (after make build)"
 	@echo "make run-fleet PEER=x     launch a peer on the Logos delivery fleet (two-instance)"
 	@echo "make build               pre-build the runner — the slow first build; do this once ($(CAP_NOTE))"
-	@echo "make build-nim           build the Nim UI's runner (.run/runner-nim) on the runner's modules; then MUSTER_UI=nim make run"
+	@echo "make build-nim           build the Nim UI's runner (.run/runner-nim) on the runner's modules, dev variants; then MUSTER_UI=nim make run"
 	@echo "make build-lgx           build muster-ui.lgx (to load into logos-basecamp instead; $(CAP_NOTE))"
 	@echo "make appimage            Basecamp's release AppImage with Muster baked in, from the committed tree (RELEASING.md; $(CAP_NOTE))"
 	@echo "make clean               remove local run state (.run/)"
@@ -102,17 +102,15 @@ build:
 	@# The relock still runs first to keep ui/flake.lock current for a direct `nix build`, and
 	@# to surface the dirty-tree WARN (a git+file input cannot lock from uncommitted state —
 	@# commit first, or the build uses the last COMMITTED tree).
-	@cd $(UI) && $(CAPPED) nix flake update muster_module lez_msig_module lez_msig_v04_module $(CACHE) 2>&1 | grep -q "not writing lock file" \
+	@cd $(UI) && $(CAPPED) nix flake update muster_module $(CACHE) 2>&1 | grep -q "not writing lock file" \
 	  && echo "WARN: muster_module NOT relocked (uncommitted changes in the git tree) — the runner builds the last COMMITTED module rev; commit first to pick up module edits" || true
 	cd $(UI) && $(CAPPED) nix build 'path:.#runner' $(CACHE) --no-eval-cache \
 	  --override-input muster_module "git+file://$(CURDIR)?dir=module" \
-	  --override-input lez_msig_module "git+file://$(CURDIR)?dir=programs/lez-msig" \
-	  --override-input lez_msig_v04_module "git+file://$(CURDIR)?dir=programs/lez-msig/lez04" \
 	  --out-link $(CURDIR)/.run/runner \
 	  || $(CAP_KILLED)
 
-# The Nim UI's runner (exo-607 T6): ui-nim#muster-app on the C++ runner's modules, so
-# it needs `make build` first. Small and separate from the runner's flake.
+# The Nim UI's runner (exo-607 T6): ui-nim#muster-app on the C++ runner's module set, in the
+# -dev variants its own liblogos loads (ui#runner-modules-dev, exo-6f0).
 build-nim:
 	scripts/build-runner-nim.sh
 
