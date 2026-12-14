@@ -37,3 +37,7 @@ Muster is experimental and **unaudited**. An outside security review of version 
 fixes in 0.5.0; no audit has covered later versions. Use it on test networks only.
 
 These pages describe Muster 0.9.1 (2026-12-08) and the `main` branch as of 2026-12-14.
+
+**Last graded 2026-12-14**, against `main` at `c1676d53`: `scripts/grade-specs.sh` passed all
+97 checks of the 20 specifications in `contracts/specs/`, the ten invariants' specifications among
+them. A grade says the probes found no way to break a rule. It does not prove there is none.
