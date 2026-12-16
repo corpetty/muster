@@ -305,8 +305,8 @@ numbered sections in each file's header (`§n`).
 are partial:** F.10 lacks the disclosure tiers (private by default holds since #407); U.1–U.3 lack
 the full module, the mini-app view and the `logoscore` CLI. *(Updated 2026-11-27, after #403–#407.)*
 
-**Gaps in the private posture.** The private posture has no on-chain test for a configuration
-change, a Queue/ExecuteQueued, a Cancel or a Spend. The rules are the shared `msig_core`, so they
+**Gaps in the private posture.** A configuration change now has one (`lez_msig_private_e2e` §15:
+adding a member, with a new threshold, exo-7bb). The private posture has no on-chain test for a Cancel or a Spend; a Queue/ExecuteQueued runs in §14. The rules are the shared `msig_core`, so they
 hold, but no test proves that these actions' private transactions build and land.
 
 ## 4. Where the code and the design doc disagreed

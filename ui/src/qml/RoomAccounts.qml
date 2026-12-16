@@ -76,6 +76,7 @@ Item {
     property var lezPay: ({})
     property var lezFundingCodes: []      // others' posted codes: [{who, code}]
     signal lezPayerRequested()
+    signal lezMsigUseRequested(string account)
     signal lezFundingPosted(string code)
     signal lezPayRequested(string code, string amount)
     property var lezMsigRecover: ({})
@@ -1414,19 +1415,44 @@ Item {
                 id: msigBox
                 objectName: "msigAccountBox"
                 Layout.fillWidth: true
+                Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                 visible: acc.msigAccount !== null && !(acc.lezMsigState && acc.lezMsigState.retired === true)
                 spacing: Theme.spacing.small
                 readonly property var st: acc.lezMsigState || ({})
                 readonly property string payBase: acc.lezBase(msigPayAmount.text)
+                // room members not in it (exo-7bb): each with the LEZ accounts they shared here, which
+                // can be their approval key, or by name when they shared none
+                readonly property var outside: {
+                    var inIds = (msigBox.st.memberIds || []).map(function (x) { return acc.bareId(x); });
+                    if ((msigBox.st.config || null) === null) return [];
+                    return (acc.roomMembers || []).filter(function (m) {
+                        return !m.self && inIds.indexOf(acc.bareId(m.identity)) < 0; });
+                }
+                function nameOf(m) {
+                    var a = String(m.alias || "");
+                    return a.length > 0 ? a : acc.bareId(m.identity).slice(0, 10);
+                }
+                readonly property var addable: {
+                    var out = [];
+                    for (var i = 0; i < msigBox.outside.length; ++i) {
+                        var shared = acc.lezAccountsOf(msigBox.outside[i].identity);
+                        for (var j = 0; j < shared.length; ++j) out.push({ name: msigBox.nameOf(msigBox.outside[i]), account: shared[j] });
+                    }
+                    return out;
+                }
+                readonly property var unshared: msigBox.outside
+                    .filter(function (m) { return acc.lezAccountsOf(m.identity).length === 0; })
+                    .map(function (m) { return msigBox.nameOf(m); })
 
                 LogosText {
                     textFormat: Text.PlainText
                     objectName: "msigState"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     wrapMode: Text.WordWrap
                     text: parent.st.error
                           ? (parent.st.error === "not-a-lez-msig-policy"
-                             ? qsTr("Proposals from this room go elsewhere: propose from this multisig to read it.")
+                             ? qsTr("This room proposes from another account now. Use this multisig to read it and act from it.")
                              : "⚠ " + String(parent.st.error) + (parent.st.detail ? " — " + String(parent.st.detail) : ""))
                           : parent.st.epoch !== undefined
                           ? qsTr("Vault %1 LEZ  ·  %2 of %3  ·  settings v%4  ·  %5 queued").arg(acc.lezText(parent.st.balance))
@@ -1439,11 +1465,19 @@ Item {
                     color: parent.st.error && parent.st.error !== "not-a-lez-msig-policy" ? Theme.palette.error : Theme.palette.textSecondary
                     font.pixelSize: MusterStyle.caption
                 }
+                ActionButton {
+                    objectName: "msigUse"
+                    visible: parent.st.error === "not-a-lez-msig-policy"
+                    text: qsTr("Use this multisig")
+                    variant: LogosButton.Variant.Secondary
+                    onClicked: acc.lezMsigUseRequested(String(acc.msigAccount.id))
+                }
                 // its deliberation runs in a chat group that follows its members (exo-7a5)
                 LogosText {
                     textFormat: Text.PlainText
                     objectName: "msigChat"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     readonly property var c: parent.st.chat || null
                     readonly property var held: c ? (c.members || []).filter(function (m) { return !m.pending; }) : []
                     readonly property var adding: c ? (c.members || []).filter(function (m) { return m.pending; }) : []
@@ -1462,6 +1496,7 @@ Item {
                     textFormat: Text.PlainText
                     objectName: "msigPrivateNote"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     visible: parent.st.private === true
                     text: qsTr("Private: only the members can read this. On chain each action is one proof, with no member, approval or settings in it; a payment to a public account shows that account and the amount. On LEZ v0.4 anyone can pay this vault's address from a public account; the payment shows up here once the group's next transaction collects it.")
                     color: Theme.palette.textSecondary
@@ -1470,12 +1505,14 @@ Item {
                 }
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     visible: parent.st.private === true
                     spacing: Theme.spacing.small
                     LogosTextField {
                         id: msigFundAmount
                         objectName: "msigFundAmount"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         placeholderText: qsTr("amount to put in, in LEZ")
                     }
                     ActionButton {
@@ -1491,6 +1528,7 @@ Item {
                     textFormat: Text.PlainText
                     objectName: "msigFeeBalance"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     readonly property var f: parent.st.fee || null
                     visible: parent.st.private === true && f !== null
                     text: acc.feeLine(f)
@@ -1500,12 +1538,14 @@ Item {
                 }
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     visible: parent.st.private === true
                     spacing: Theme.spacing.small
                     LogosTextField {
                         id: msigTopupAmount
                         objectName: "msigTopupAmount"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         placeholderText: qsTr("LEZ for the group's fees (LEZ v0.4)")
                     }
                     ActionButton {
@@ -1519,12 +1559,14 @@ Item {
                 }
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     visible: parent.st.private === true
                     spacing: Theme.spacing.small
                     LogosText {
                         textFormat: Text.PlainText
                         objectName: "msigRecoverNote"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         text: acc.lezMsigRecover && acc.lezMsigRecover.error
                               ? "⚠ " + String(acc.lezMsigRecover.error) + (acc.lezMsigRecover.detail ? " — " + String(acc.lezMsigRecover.detail) : "")
                               : acc.lezMsigRecover && acc.lezMsigRecover.job
@@ -1545,6 +1587,7 @@ Item {
                     textFormat: Text.PlainText
                     objectName: "msigTopupResult"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     visible: !!(acc.lezMsigTopup && (acc.lezMsigTopup.error || acc.lezMsigTopup.job))
                     text: acc.lezMsigTopup && acc.lezMsigTopup.error
                           ? "⚠ " + String(acc.lezMsigTopup.error) + (acc.lezMsigTopup.detail ? " — " + String(acc.lezMsigTopup.detail) : "")
@@ -1557,6 +1600,7 @@ Item {
                     textFormat: Text.PlainText
                     objectName: "msigFundResult"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     visible: !!(acc.lezMsigFund && (acc.lezMsigFund.error || acc.lezMsigFund.job))
                     text: acc.lezMsigFund && acc.lezMsigFund.error
                           ? "⚠ " + String(acc.lezMsigFund.error) + (acc.lezMsigFund.detail ? " — " + String(acc.lezMsigFund.detail) : "")
@@ -1568,6 +1612,7 @@ Item {
                 LogosText {
                     textFormat: Text.PlainText
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     text: qsTr("Pay from the vault")
                     color: Theme.palette.text
                     font.pixelSize: Theme.typography.secondaryText
@@ -1577,6 +1622,7 @@ Item {
                     id: msigPayTo
                     objectName: "msigPayTo"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     // on LEZ v0.4 a private multisig can pay a PRIVATE payee: the payee hands over its
                     // recipient (lee_core::Recipient, hex, about 2.4 KB), and the payment is sealed to it
                     // (exo-ea3)
@@ -1588,6 +1634,7 @@ Item {
                     textFormat: Text.PlainText
                     objectName: "msigPrivatePayeeNote"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     visible: msigPayTo.privatePayee
                     text: qsTr("A private payee: the payment is sealed to it, and nothing on chain names it. It claims the payment in a transaction of its own, which pays the private fee (about 5.7M base units on LEZ v0.4), so a smaller payment cannot be claimed from itself.")
                     color: Theme.palette.textSecondary
@@ -1596,11 +1643,13 @@ Item {
                 }
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     spacing: Theme.spacing.small
                     LogosTextField {
                         id: msigPayAmount
                         objectName: "msigPayAmount"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         placeholderText: qsTr("amount, in LEZ")
                     }
                     ActionButton {
@@ -1621,6 +1670,7 @@ Item {
                     id: msigCallBox
                     objectName: "msigCallBox"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     visible: !!(msigBox.st && msigBox.st.config && msigBox.st.config.call)
                     spacing: Theme.spacing.small
                     readonly property var targets: (msigBox.st && msigBox.st.config && msigBox.st.config.targets) || []
@@ -1646,6 +1696,7 @@ Item {
                     LogosText {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         text: qsTr("Call a program from the vault")
                         color: Theme.palette.text
                         font.pixelSize: Theme.typography.secondaryText
@@ -1655,6 +1706,7 @@ Item {
                         id: msigCallProgram
                         objectName: "msigCallProgram"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         placeholderText: qsTr("the program to call (hex or base58)")
                         font.family: MusterStyle.mono
                     }
@@ -1662,6 +1714,7 @@ Item {
                         id: msigCallRows
                         objectName: "msigCallRows"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         placeholderText: qsTr("its accounts, the target first: \"vault\" for this multisig's own, account@program for another program's")
                         font.family: MusterStyle.mono
                     }
@@ -1669,6 +1722,7 @@ Item {
                         id: msigCallData
                         objectName: "msigCallData"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         placeholderText: qsTr("the instruction, hex")
                         font.family: MusterStyle.mono
                     }
@@ -1676,6 +1730,7 @@ Item {
                         textFormat: Text.PlainText
                         objectName: "msigCallNote"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         text: qsTr("A call hands the vault's authority to that program and to every program it calls, and no spending limit bounds it.")
                               + " " + (msigCallBox.targets.length > 0
                                        ? qsTr("This multisig may call only: %1.").arg(msigCallBox.targets.join(", "))
@@ -1702,11 +1757,13 @@ Item {
                         required property var modelData
                         readonly property bool mine: (modelData.signers || []).indexOf(String(msigBox.st.myKey || "")) >= 0
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         spacing: Theme.spacing.small
                         LogosText {
                             textFormat: Text.PlainText
                             objectName: "msigLimit"
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                             text: qsTr("Spending limit %1: %2 of %3 signers may spend up to %4 LEZ every %5 h, without a vote")
                                   .arg(modelData.id).arg(modelData.threshold).arg((modelData.signers || []).length)
                                   .arg(acc.lezText(modelData.amount)).arg(Number(modelData.periodMs) / 3600000)
@@ -1726,15 +1783,21 @@ Item {
                         }
                     }
                 }
-                RowLayout {
+                ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     spacing: Theme.spacing.small
                     readonly property var members: (msigBox.st && msigBox.st.config) ? (msigBox.st.config.members || []) : []
                     readonly property string limitBase: acc.lezBase(msigLimitAmount.text)
+                    RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    spacing: Theme.spacing.small
                     LogosTextField {
                         id: msigLimitAmount
                         objectName: "msigLimitAmount"
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         placeholderText: qsTr("limit, LEZ per period")
                     }
                     LogosTextField {
@@ -1748,6 +1811,7 @@ Item {
                         objectName: "msigLimitK"
                         Layout.preferredWidth: 90
                         placeholderText: qsTr("signers k")
+                    }
                     }
                     ActionButton {
                         objectName: "msigProposeLimit"
@@ -1767,8 +1831,9 @@ Item {
                         }
                     }
                 }
-                RowLayout {
+                ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     spacing: Theme.spacing.small
                     LogosTextField {
                         id: msigNewLock
@@ -1791,6 +1856,7 @@ Item {
                     textFormat: Text.PlainText
                     objectName: "msigRemoveNote"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     visible: parent.st.private === true && (parent.st.config || null) !== null
                     text: parent.st.rotates === true
                           ? qsTr("Removing a member rotates this multisig: when the others approve, one transaction retires it and moves its settings, without them, and its whole balance to a new account under a new group secret that only the members who stay hold. Anything queued is cancelled. They keep what they could read until then, and nothing after.")
@@ -1810,14 +1876,16 @@ Item {
                     model: (parent.st.private === true && parent.st.rotates === true && parent.st.config)
                            ? (parent.st.config.members || []).filter(function (m) { return String(m.key) !== String(msigBox.st.myKey || ""); })
                            : []
-                    delegate: RowLayout {
+                    delegate: ColumnLayout {   // the name, what follows, then the button: the panel is narrow
                         required property var modelData
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         spacing: Theme.spacing.small
                         LogosText {
                             textFormat: Text.PlainText
                             objectName: "msigMember"
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                             text: (msigBox.st.names && msigBox.st.names[String(modelData.key)])
                                   ? String(msigBox.st.names[String(modelData.key)])
                                   : String(modelData.key).slice(0, 8) + "…"
@@ -1835,6 +1903,9 @@ Item {
                         LogosText {
                             textFormat: Text.PlainText
                             objectName: "msigRemoveAfter"
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 0
+                            wrapMode: Text.WordWrap
                             text: parent.chosen === 0 && parent.after < Number(msigBox.st.config.threshold || 1)
                                   ? qsTr("then %1 of %2: too few would stay for %3").arg(parent.after).arg(parent.stay.length).arg(msigBox.st.config.threshold)
                                   : qsTr("then %1 of %2").arg(parent.after).arg(parent.stay.length)
@@ -1855,16 +1926,90 @@ Item {
                         }
                     }
                 }
+                // ── adding a member (exo-7bb): a room member not in the multisig, approving with a LEZ
+                // account they shared here (exo-1f9). Adding re-keys nothing on chain; on a private
+                // multisig the proposer's client seals the group secret and newest note to them once it
+                // executes (msig_members gmsAddsDue).
+                LogosText {
+                    textFormat: Text.PlainText
+                    objectName: "msigAddNote"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
+                    Layout.topMargin: Theme.spacing.small
+                    visible: (parent.st.config || null) !== null && msigBox.addable.length + msigBox.unshared.length > 0
+                    text: qsTr("Add a member. They approve with a LEZ account they shared in this room.")
+                          + (parent.st.private === true ? " " + qsTr("Once it executes, they can read the multisig from then on. Someone who joined this room after the multisig was created cannot read it yet, even once added.") : "")
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: MusterStyle.caption
+                    wrapMode: Text.WordWrap
+                }
+                LogosTextField {
+                    id: msigAddK
+                    objectName: "msigAddThreshold"
+                    Layout.preferredWidth: 220
+                    visible: msigBox.addable.length > 0
+                    placeholderText: qsTr("approvals needed after (optional)")
+                }
+                Repeater {
+                    model: msigBox.addable
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
+                        spacing: Theme.spacing.small
+                        readonly property int total: (msigBox.st.config.members || []).length + 1
+                        readonly property int now: Number(msigBox.st.config.threshold || 1)
+                        readonly property int chosen: /^[0-9]+$/.test(msigAddK.text.trim()) ? Number(msigAddK.text.trim()) : 0
+                        readonly property int after: chosen > 0 ? chosen : now
+                        LogosText {
+                            textFormat: Text.PlainText
+                            objectName: "msigAddable"
+                            Layout.fillWidth: true
+                            Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
+                            wrapMode: Text.WordWrap
+                            text: qsTr("%1, approving with %2 · then %3 of %4").arg(modelData.name)
+                                  .arg(acc.shortB58(modelData.account.base58)).arg(parent.after).arg(parent.total)
+                            color: Theme.palette.textSecondary
+                            font.pixelSize: MusterStyle.caption
+                        }
+                        ActionButton {
+                            objectName: "msigProposeAdd"
+                            enabled: parent.after >= 1 && parent.after <= parent.total
+                            text: qsTr("Add")
+                            variant: LogosButton.Variant.Secondary
+                            onClicked: {
+                                var changes = [{ change: "add-member", key: String(modelData.account.key) }];
+                                if (parent.after !== parent.now) changes.push({ change: "set-threshold", threshold: parent.after });
+                                acc.lezMsigProposeRequested(String(acc.msigAccount.id), JSON.stringify({ kind: "config", changes: changes }));
+                                msigAddK.text = "";
+                            }
+                        }
+                    }
+                }
+                LogosText {
+                    textFormat: Text.PlainText
+                    objectName: "msigAddUnshared"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
+                    visible: msigBox.unshared.length > 0
+                    text: qsTr("To add %1, they first share a LEZ account in this room: Members' own accounts → Share a new LEZ account.")
+                          .arg(msigBox.unshared.join(", "))
+                    color: Theme.palette.textSecondary
+                    font.pixelSize: MusterStyle.caption
+                    wrapMode: Text.WordWrap
+                }
                 Repeater {
                     model: (parent.st && parent.st.queue) ? parent.st.queue : []
                     delegate: RowLayout {
                         required property var modelData
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                         spacing: Theme.spacing.small
                         LogosText {
                             textFormat: Text.PlainText
                             objectName: "msigQueued"
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                             text: qsTr("Queued: proposal #%1, runs from %2").arg(modelData.nonce)
                                   .arg(new Date(Number(modelData.etaMs)).toLocaleString(Qt.locale(), Locale.ShortFormat))
                                   + (modelData.proposerRemoved
@@ -1887,6 +2032,7 @@ Item {
                     textFormat: Text.PlainText
                     objectName: "msigProposeResult"
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 0      // the panel's width, never the content's (a long placeholder or name)
                     visible: !!(acc.lezMsigPropose && (acc.lezMsigPropose.error || acc.lezMsigPropose.intentId))
                     text: acc.lezMsigPropose && acc.lezMsigPropose.error
                           ? "⚠ " + String(acc.lezMsigPropose.error) + (acc.lezMsigPropose.detail ? " — " + String(acc.lezMsigPropose.detail) : "")
