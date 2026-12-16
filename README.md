@@ -35,6 +35,7 @@ The demo and the specified client are different codebases. The demo violates mos
 | **Know why Muster exists** | [`docs/00-vision.md`](docs/00-vision.md) — the lifecycle-as-curriculum framing, and the honesty rules that bind every surface |
 | **Read what is being built** | [`docs/01-furps.md`](docs/01-furps.md) (normative, stable ids) and [`docs/02-implementation-plan.md`](docs/02-implementation-plan.md) (phases P0–P6, ADRs) |
 | **Follow the RFP-005 multisig** | [`docs/proposals/RFP-005-lez-msig.md`](docs/proposals/RFP-005-lez-msig.md), the accepted proposal and the reference; progress on [the issue](https://github.com/logos-co/rfp/issues/299), its detail in [`RFP-005-roadmap.md`](docs/proposals/RFP-005-roadmap.md); the program in [`programs/lez-msig/`](programs/lez-msig/) |
+| **Understand how it works** | [`docs/explained/`](docs/explained/): the keys Muster holds and where they live, and how each of the ten invariants is kept and tested, for readers who have not read the code |
 | **See how a claim is held to account** | The ten invariants in [`CLAUDE.md`](CLAUDE.md), and their typed specs in [`contracts/specs/`](contracts/specs/) |
 | **Read what went wrong** | [`docs/labbook/`](docs/labbook/) — traps found the expensive way, kept rather than tidied |
 
