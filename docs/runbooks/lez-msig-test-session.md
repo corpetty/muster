@@ -4,17 +4,33 @@ Three people make a private 2-of-3 multisig on the public LEZ testnet, pay from 
 member, all in Muster. One of them, the **host**, holds the testnet LEZ and creates the multisig.
 The other two, the **participants**, need no LEZ at all: approving costs nothing.
 
-This is RFP-005 M1's dogfood journey (exo-0d3.25) without its "add a member" step, which the app
-cannot do yet (exo-7bb).
+This is RFP-005 M1's dogfood journey (exo-0d3.25) without its "add a member" step: Muster 0.9.1 has no
+**Add** button. The next release has one (exo-7bb), for members who were in the room when the
+multisig was created (exo-5a52).
 
 ## Before the session: everyone
 
 - **A Linux x86_64 computer with at least 16 GB of memory.** Each private transaction is proved on
   the device of whoever sends it, at up to about 10 GB. Approving a member's removal uses the prover
   too, so everyone needs it, not only the host. macOS and ARM Linux cannot run it yet.
-- **Muster 0.9.1.** Download the
-  [AppImage](https://github.com/corpetty/muster/releases/download/muster-v0.9.1/Muster-0.9.1-Basecamp-0.4.0-linux-x86_64.AppImage),
-  then `chmod +x` it and run it. Click through Basecamp's welcome, then click **M** in the sidebar.
+- **Muster 0.9.1, with the prover at 0.3.1.** Install Muster from its catalogue in Basecamp 0.4.0
+  ([`install-from-catalogue.md`](install-from-catalogue.md)). Keep **LEZ Multisig Prover (v0.4)**
+  ticked, and check in **Package Manager** that it is **0.3.1**: update it if it shows 0.3.0.
+
+  **Why 0.3.1:** the 0.3.0 prover does not load on Linux with glibc 2.41 or later, the version in
+  recent Fedora and Arch releases (`ldd --version` shows yours). Basecamp's log then says "cannot
+  enable executable stack". The 0.9.1 AppImage bundles 0.3.0, so on such a system use the catalogue
+  install instead. Patching the installed file does not work: Basecamp refuses a module whose files
+  changed after it installed them.
+- **Check the prover loaded.** After starting Basecamp, its log should contain
+  `Module loaded: lez_msig_v04_module`:
+
+  ```
+  grep -h "lez_msig_v04_module" (find ~/.local/share/Logos -name 'basecamp_*.log' -mmin -30) | tail -3
+  ```
+
+  That line is for fish; in bash, write `$(…)` in place of `(…)`. Without the prover, nothing private
+  can be proved, and in 0.9.1 the app does not always say why.
 - **The multisig program.** Open **Settings → Advanced**, find **lez-msig program**, paste this and
   press **Save**:
 
@@ -61,6 +77,14 @@ finish before the next.
    ✓ The host's panel shows `private · 2 of 3 · joined 3 of 3 · everyone joined; the opener creates it`.
 3. **Host:** in that row, type `0.045` into **LEZ for its fees** and press **Top up the fee account**.
    Your computer proves the top-up, and then creates the multisig by itself.
+
+   **In 0.9.1 the button may be off the right edge of the panel.** If you cannot see it, click in the
+   amount box, type `0.045`, press **Tab** once, then **Enter**.
+
+   **In 0.9.1 nothing says the top-up is proving** until the multisig exists. Watch the row's **Fee
+   account** line instead: it changes from "empty" to a balance when the top-up lands, a few minutes
+   later. If it stays empty for 15 minutes, check the prover loaded (above) and that **Your LEZ
+   account** holds at least 0.054 LEZ.
 
 ✓ The row ends in `created, disclosed`, and every member's **Accounts** tab shows the multisig.
 
@@ -112,7 +136,14 @@ a step that looked stuck may have gone through.
 - **A step seems stuck.** Proving takes minutes, and the testnet can go three minutes between blocks.
   Give it 15 minutes. Under the multisig, **Read it from the chain** refreshes what this computer
   knows.
-- **"A private multisig needs its prover, which is not installed."** Use the AppImage, which includes
-  it.
+- **"A private multisig needs its prover, which is not installed."** Install **LEZ Multisig Prover
+  (v0.4)** 0.3.1 in Basecamp's **Package Manager**, restart Basecamp, and check it loaded (above).
 - **A refusal that names your LEZ account.** It does not hold enough: the top-up needs about
   0.0081 LEZ more than the amount you add.
+- **A button seems missing in the multisig's panel.** In 0.9.1 some rows are wider than the panel,
+  so buttons on the right (**Put in from my account**, **Top up the fee account**, **Remove (rotates
+  the multisig)**) are partly cut off. Click their visible part, or use **Tab** and **Enter**. The
+  next release fits them.
+- **The multisig's members and Remove buttons are gone after a restart.** In 0.9.1 they show again
+  once someone proposes from the multisig, for example a payment. The next release has a **Use this
+  multisig** button.
