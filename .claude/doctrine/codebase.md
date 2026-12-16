@@ -66,14 +66,22 @@ exactly how conflicting definitions drift apart.
 
 This section is muster's own; it is not in exophial's seed.
 
-`make build`, the standalone runner, is the heaviest command in this repo, and
-its memory goes to flake **evaluation**, not compilation. On 2026-10-05 the
-`nix` client alone reached 7.4 GB RSS while evaluating, before any derivation
-built. With other sessions' processes already resident, the kernel OOM-killed
+`make build`, the standalone runner, is the heaviest command in this repo. On
+2026-10-05 the `nix` client alone reached 7.4 GB RSS while evaluating, before any
+derivation built. With other sessions' processes already resident, the kernel OOM-killed
 the operator's desktop apps, and the operator was logged out mid-meeting. This
 happened twice. `--max-jobs`/`--cores` did not help: they limit only the build
 phase, and builds run under nix-daemon, which a client-side `nice` never
 reaches.
+
+That figure was the evaluator's heap filling the memory it was allowed, not what
+evaluation needs: measured as the smallest cap that completes with swap off,
+`main` needed 6 GB in 2026-12. Since exo-6f0 (`docs/design/build-streamline.md`)
+the dependencies are their released `.lgx` files and the host is Basecamp's
+release AppImage, and the runner's evaluation completes under a 2 GB cap in
+about 8 s. The memory risk is now the **build** phase: compiling
+`muster_module`'s Nim runs under nix-daemon, outside the client's cap, and on
+2026-12-09 it OOM-killed Claude Desktop on a busy `bean`.
 
 - **Ask before starting one.** The timing of a runner build on the operator's
   workstation is the operator's call. Never start one unannounced in the
@@ -100,7 +108,7 @@ reaches.
   needs a quieter host or a quieter hour, not a higher cap on a busy one.
 - **Reuse an existing runner when the change touches nothing compiled into
   it.** That means no change under `module/src`, `module/nim-lib`,
-  `module/metadata.json`, `ui/src`, or any `flake.nix`/`flake.lock`. A check
+  `module/metadata.json`, `module/deps/`, `ui/src`, or any `flake.nix`/`flake.lock`. A check
   that drives a runner (`scripts/audit-download-self-test.sh`, and so
   `scripts/grade-specs.sh exo-403`) can then run against an existing build:
   `ln -sfn "$(readlink -f <main checkout>/.run/runner)" .run/runner`, run

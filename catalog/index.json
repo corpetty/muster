@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
   "repositoryName": "muster",
-  "generatedAt": "2026-12-08T16:51:38Z",
+  "generatedAt": "2026-12-09T19:35:46Z",
   "packages": [
     {
       "name": "muster_module",
@@ -2262,6 +2262,38 @@
     {
       "name": "lez_msig_v04_module",
       "versions": [
+        {
+          "releasedAt": "2026-12-09T19:35:22Z",
+          "publisherRef": "lez_msig_v04_module-v0.3.1",
+          "url": "https://github.com/corpetty/muster/releases/download/muster-v0.9.1/lez_msig_v04_module-0.3.1-linux-amd64.lgx",
+          "size": 74626433,
+          "sha256": "33de7aa039aa14180e90a6267c7d6816c40ba88f11d9d181460d13abf930b117",
+          "rootHash": "8df4b54c855e297ab1ad50e2d37ebf71e37b73db030a33f91f6476bd60f5fe63",
+          "manifest": {
+            "author": "Muster",
+            "category": "blockchain",
+            "dependencies": [],
+            "description": "Proves and sends lez-msig's private transactions on a LEZ v0.4 zone, for Muster.",
+            "display_name": "LEZ Multisig Prover (v0.4)",
+            "hashes": {
+              "assets": "10f134d8aa5f4734ceb1071efd6d2055d1ff631ca67e82b5a57317f0666371a4",
+              "root": "8df4b54c855e297ab1ad50e2d37ebf71e37b73db030a33f91f6476bd60f5fe63",
+              "variants": "5f7bdad81e384c4a309760d0b769350986c796436fb8be1fa5677df0bb2eeaca",
+              "variants/linux-amd64": "64cbddb8eae72c8371eadb9acca9c849e47b14164649d2222ca292955f7b502b"
+            },
+            "icon": "",
+            "main": {
+              "linux-amd64": "lez_msig_v04_module_plugin.so"
+            },
+            "manifestVersion": "0.6.0",
+            "name": "lez_msig_v04_module",
+            "type": "core",
+            "version": "0.3.1"
+          },
+          "urls": [
+            "https://github.com/corpetty/muster/releases/download/muster-v0.9.1/lez_msig_v04_module-0.3.1-linux-amd64.lgx"
+          ]
+        },
         {
           "releasedAt": "2026-12-08T03:18:47Z",
           "publisherRef": "lez_msig_v04_module-v0.3.0",

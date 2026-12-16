@@ -5,17 +5,23 @@
 # built with, so the two builds differ only in their UI and their in-process Logos
 # libraries (the app's own Qt 6.11; the modules keep Logos's 6.9.2).
 #
-# It needs a C++ runner (make build) for those modules, and builds nothing that make
-# build would: the app's flake (ui-nim) is small and separate. MUSTER_RUNNER names
-# another runner to take the modules from.
+# The modules are the C++ runner's set, in its `-dev` variants: the app starts its own
+# liblogos, a dev build that loads only those, where the C++ runner's host is Basecamp's
+# release and loads only portable ones (exo-6f0). ui#runner-modules-dev builds that set from
+# the same pins (module/deps/deps.json) and THIS tree's committed muster_module, as `make
+# build` builds the runner. MUSTER_RUNNER_MODULES names a module root (one holding
+# modules/) to use instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CPP="${MUSTER_RUNNER:-.run/runner}/bin/muster-ui"
-[ -x "$CPP" ] || { echo "build the C++ runner first (make build): its modules are what the Nim runner loads" >&2; exit 1; }
-# The C++ runner is Basecamp's standalone mode (exo-c67): its --modules-dir is an install
-# root, its modules under modules/.
-ROOT=$(grep -oE -- '--modules-dir [^ "]+' "$CPP" | head -1 | cut -d' ' -f2)
-[ -d "$ROOT/modules" ] || { echo "could not find the C++ runner's modules dir (from $CPP)" >&2; exit 1; }
+ROOT="${MUSTER_RUNNER_MODULES:-}"
+if [ -z "$ROOT" ]; then
+  REPO=$PWD
+  (cd ui && nix build 'path:.#runner-modules-dev' --no-eval-cache \
+     --override-input muster_module "git+file://$REPO?dir=module" \
+     --out-link ../.run/runner-modules-dev)
+  ROOT=$(readlink -f .run/runner-modules-dev)
+fi
+[ -d "$ROOT/modules" ] || { echo "no modules/ under $ROOT" >&2; exit 1; }
 
 # The app, GC-rooted under .run/ like the C++ runner.
 (cd ui-nim && nix build .#muster-app --accept-flake-config --out-link ../.run/muster-app)

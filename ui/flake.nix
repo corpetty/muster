@@ -2,10 +2,10 @@
   description = "muster-ui — QML view + C++ backend calling muster_module through the logos API (P4 loading spike)";
 
   inputs = {
-    # The muster core module — kept as an input ONLY so its published `.lidl`
-    # output (packages.<sys>.lidl, a copy of the committed muster.lidl) is read
-    # to generate the typed modules().muster_module client. Its own plugin is
-    # built by its own flake (the Nim-cdylib builder) and is NOT rebuilt here.
+    # The muster core module: its published `.lidl` (packages.<sys>.lidl, a copy of the
+    # committed muster.lidl) generates the typed modules().muster_module client, its package
+    # is in the runner's module set, its builder is this flake's too (change 2 below), and
+    # its `binDeps` output is every other dependency, as a released .lgx (module/deps/).
     # git+file (not path:) so only the git-TRACKED tree is read — a path: input
     # copies untracked build symlinks/scratch, which changes muster_module's
     # derivation and breaks its Nim build (pkg/results). Tracked tree == what
@@ -18,118 +18,43 @@
     # git+file path derived from $(CURDIR) (portable, computed at build time) and disables
     # the eval cache, making .run/runner a deterministic function of the committed tree.
     muster_module.url = "git+file:../?dir=module";
-    # ADR-013: build the UI on a basecamp-COHERENT builder instead of following
-    # muster_module's Nim-cdylib builder, so the generated client + QtRO view-glue
-    # compile against basecamp's own cpp-sdk/qt-sdk/protocol and ABI-match its
-    # host (exo-c6a). Pinned to the builder Basecamp 0.4.0's own apps build with
-    # (logos-package-manager-ui 6a84d7f, logos-app-manager-ui ae5a7c0): it builds the
-    # backend as the core module muster_ui_backend (`"backend": "module"`, exo-c67),
-    # and `nix run` hands the app to Basecamp's own `dev` command instead of
-    # logos-standalone-app.
-    logos-module-builder.url = "github:logos-co/logos-module-builder/c1572d8fab858151e2547c752a856dc96215c290";
+    # ONE builder for the module and the UI (docs/design/build-streamline.md, change 2). ADR-013
+    # asks that the UI build on a basecamp-COHERENT builder, so the generated client + QtRO
+    # view-glue compile against basecamp's own cpp-sdk/qt-sdk/protocol and ABI-match its host
+    # (exo-c6a). muster_module's builder is that: logos-co/c1572d8f (the builder Basecamp
+    # 0.4.0's own apps build with, which builds the backend as the core module
+    # muster_ui_backend, `"backend": "module"`, exo-c67) plus two commits that touch only the
+    # Nim path, with cpp-sdk, logos-module and plugin-qt pinned to the set Basecamp 0.4.0's own
+    # flake.lock names rather than the builder's newer ones. Following it, the UI builds on
+    # the host's exact SDK set too, and this lock holds one builder tree instead of two.
+    logos-module-builder.follows = "muster_module/logos-module-builder";
     # intents_module's contract (contracts/intents.lidl) for the backend's
     # modules().bind_intents() (exo-c67): Package Manager answers packages.install and
     # packages.show only through intents_module since Basecamp 0.4, so the backend asks
     # there. The file only: nothing of intents_module is built or bundled. Basecamp 0.4.0's rev.
     logos-intents-module.url = "github:logos-co/logos-intents-module/76b1901b9dd6d76991ba58c1bdae78708354a8b8";
     logos-intents-module.inputs.logos-module-builder.follows = "logos-module-builder";
-    # The host the runner (`.#runner`, `make build`) runs the app in (exo-c67): Basecamp
-    # 0.4.0 in standalone mode, the release Muster is built for. The builder's own `nix run`
-    # asks Basecamp's `dev` command to build and resolve everything at launch; the runner
-    # does that once, at build time, so a self-test starting three instances builds nothing.
-    # Not followed: Basecamp keeps its own coherent stack. The 0.4.0 tag.
-    logos-basecamp.url = "github:logos-co/logos-basecamp/4ae39f36da61b9b0dda3d0ac3aecaf1eba73f40c";
-    # The real transport (P3): muster_module depends on delivery_module (it calls it
-    # over the lp_* ABI to boot delivery's Waku node and carry the sealed room
-    # frames). It must therefore be in the runner's module set, so coordinate_join's
-    # lp_client_create("delivery_module") resolves. 0.4.0 (acfe102, logos-delivery v0.40),
-    # the release Basecamp 0.4.0's catalog serves (exo-7a3.5): it requires rln_module, and its
-    # flake brings rln_module and the modules it needs into the runner by itself. Same pin as
-    # module/flake.nix. Mapped to the module name `delivery_module` below.
-    logos-delivery-module.url = "github:logos-co/logos-delivery-module/acfe1027050fd5eb9e6283daec77ba41634a5473";
-    # The LEZ wallet (P-L3): muster_module calls lez_core over lp_* to send assets on
-    # the zone, so it must be in the runner's module set for lp_client_create("lez_core")
-    # to resolve. lez_core 0.8.0, LEZ v0.4.1 (bffb708, exo-7a3.11); same pin as
-    # module/flake.nix. The demo/ speed build keeps its own older pin.
-    lez_core.url = "github:logos-blockchain/logos-execution-zone-module/bffb7082b15a942055e7f0e0f4f847baa3d37396";
-    # The platform's EVM wallet modules, at the 0.2.x line Basecamp 0.4.0's catalog serves
-    # (exo-7a3.5); same pins as module/flake.nix. muster_module calls keystore_module (accounts),
-    # signer_manager_module (signing approvals), eth_rpc_module (chains) and tx_sender_module
-    # (sends) over lp_*, so they ride the runner's module set; fee_module is tx_sender's.
-    # muster_ui calls none of them.
-    logos-evm-keystore-module.url = "github:logos-co/logos-evm-keystore-module/de0b8a11634cd5b88085c1a21ccfc5a0e9d3cac3";
-    logos-signer-manager-module.url = "github:logos-co/logos-signer-manager-module/152c96d185f4b31d11485e5b0dca4b6266615e57";
-    logos-evm-eth-rpc-module.url = "github:logos-co/logos-evm-eth-rpc-module/9590ff37ab4a93f579fb71a3de35cff9139633ac";
-    logos-evm-tx-sender-module.url = "github:logos-co/logos-evm-tx-sender-module/f1754c3b13c7c580ee449116ba8982ca193e114d";
-    logos-evm-fee-module.url = "github:logos-co/logos-evm-fee-module/f2065e787eebcd7fa49f6cf6ab1dc39457cba981";
-    # Logos Storage (exo-4d0, FileShare): muster_module uploads and fetches a room's sealed
-    # blobs through storage_module over lp_*, so it rides the runner's module set. Basecamp
-    # 0.3.2 bundles the same 3.0.2 (7548f41). Same pin as module/flake.nix; muster_ui does
-    # not call it.
-    logos-storage-module.url = "github:logos-co/logos-storage-module/7548f41ae189917d58c37f0fb6d3a2700b99f59b";
-    # lez-msig's provers (exo-efa, exo-e77, exo-cc7): a private lez-msig's transactions are proved
-    # by lez_msig_module on a LEZ v0.3 zone (programs/lez-msig) and lez_msig_v04_module on a v0.4
-    # one (programs/lez-msig/lez04), Rust modules in this repo. muster_module calls the zone's one
-    # over lp_* (src/wallet/msig_prover_lp.nim) and declares it optional, so it rides the
-    # RUNNER's module set only (runnerUi below); the published muster_ui does not require it,
-    # since it builds for linux-amd64 alone. This tree's copy, as muster_module is; `make
-    # build` overrides it with an absolute path.
-    lez_msig_module.url = "git+file:../?dir=programs/lez-msig";
-    lez_msig_v04_module.url = "git+file:../?dir=programs/lez-msig/lez04";
+    # The runner's host is Basecamp 0.4.0's RELEASE AppImage, the binary users run, fetched by
+    # hash (below, `basecampRelease`) and extracted: nothing of Basecamp is evaluated or built
+    # (docs/design/build-streamline.md, "the release as the runner's host"). Its standalone mode
+    # (--module, --modules-dir) is in every build. A release loads only portable packages, so
+    # the runner installs Muster and its dependencies portable, with the portable lgpm this
+    # release's Package Manager links (infra/basecamp/release-0.4.0.env's LGPM_FLAKE).
+    logos-package-manager.url = "github:logos-co/logos-package-manager/88fd48e985fb566b2dfd50b1a5b69b3264a7125e";
+    # Every Logos dependency the runner bundles (delivery and the RLN modules it needs, lez_core,
+    # keystore, signer_manager, eth_rpc, tx_sender, fee, storage) and lez-msig's two provers come
+    # in as BINARIES, from muster_module's binDeps: each its released .lgx (module/deps/deps.json)
+    # and its vendored contract. No dependency's source flake is an input any more
+    # (docs/design/build-streamline.md, change 1). muster_ui calls none of them.
   };
 
   outputs = inputs@{ logos-module-builder, ... }:
     let
-      # delivery_module as this builder sees it (exo-eb6.1). The runner bundles the
-      # real module (its packages.<sys>.lgx, untouched). But this builder's code
-      # generator also parses every dependency's packages.<sys>.lidl, and delivery
-      # v0.3.0's contract declares `optional_depends [...]`, which its LIDL parser
-      # (basecamp's, ADR-013) predates. muster_ui never calls delivery, so its contract
-      # is handed over without that one line; nothing the UI uses changes.
-      deliveryForUi =
-        let d = inputs.logos-delivery-module;
-        in d // {
-          packages = builtins.mapAttrs (system: ps: ps // {
-            lidl = (import logos-module-builder.inputs.nixpkgs { inherit system; }).runCommand
-              "delivery_module-lidl-for-muster-ui" { } ''
-                mkdir -p $out
-                sed '/^[[:space:]]*optional_depends[[:space:]]/d' ${ps.lidl}/delivery_module.lidl > $out/delivery_module.lidl
-              '';
-          }) d.packages;
-        };
-      # storage_module as this builder sees it (exo-4d0). The runner bundles the real module
-      # (its packages.<sys>.lgx, untouched), but this builder's code generator parses every
-      # dependency's contract, and storage_module 3.0.2's declares `importFiles(path: tstr)`
-      # with no return type, which this builder's LIDL parser (basecamp's, ADR-013) refuses.
-      # muster_ui never calls storage_module, so its contract is handed over without that
-      # one method; muster_module calls it over raw lp_* (src/storage/storage_lp.nim).
-      storageForUi =
-        let d = inputs.logos-storage-module;
-        in d // {
-          packages = builtins.mapAttrs (system: ps: ps // {
-            lidl = (import logos-module-builder.inputs.nixpkgs { inherit system; }).runCommand
-              "storage_module-lidl-for-muster-ui" { } ''
-                mkdir -p $out
-                sed '/^[[:space:]]*method importFiles(/d' ${ps.lidl}/storage_module.lidl > $out/storage_module.lidl
-              '';
-          }) d.packages;
-        };
-      # metadata.json#dependencies = ["muster_module", …], resolved from the input of the
-      # same name so the generated modules().muster_module client is typed, and so
-      # muster_module is bundled into the runner's module set. delivery_module is
-      # muster_module's transitive dependency; it is provided here (mapped from
-      # logos-delivery-module) so the builder can pull it into the same module set —
-      # muster_ui does not call it, so it declares no client.
-      uiInputs = {
-        delivery_module = deliveryForUi;
-        lez_core = inputs.lez_core;
-        keystore_module = inputs.logos-evm-keystore-module;
-        signer_manager_module = inputs.logos-signer-manager-module;
-        eth_rpc_module = inputs.logos-evm-eth-rpc-module;
-        tx_sender_module = inputs.logos-evm-tx-sender-module;
-        fee_module = inputs.logos-evm-fee-module;
-        storage_module = storageForUi;
-      } // inputs;
+      # metadata.json#dependencies = ["muster_module", …]: muster_module resolves from the input
+      # of the same name, so the generated modules().muster_module client is typed and
+      # muster_module is in the runner's module set; every other name from muster_module's
+      # binDeps, which also close the runner's set over each package's own dependencies.
+      uiInputs = inputs.muster_module.binDeps // inputs;
       uiWith = configFile: logos-module-builder.lib.mkLogosQmlModule {
         src = ./.;
         inherit configFile;
@@ -176,35 +101,63 @@
 
       nixpkgs = logos-module-builder.inputs.nixpkgs;
 
-      # `.#runner`: the app in Basecamp 0.4.0's standalone mode (exo-c67), exposed as a
-      # buildable PACKAGE so `make build` builds all of it ahead. The same launch as the
-      # builder's `nix run` (Basecamp's `dev` command: `--module <the app's install root>
-      # --modules-dir <its dependencies, installed>`), resolved here at build time instead
-      # of at every launch: the dependency closure is the builder's (collectModuleDeps, what
-      # it hands `dev` as --dep-package), installed into one root by Basecamp's own
-      # nix/devDeps.nix with its lgpm. muster_ui's backend runs as the core module
-      # muster_ui_backend beside muster_module. Arguments (--user-dir) pass through.
-      basecamp = inputs.logos-basecamp;
+      # The Basecamp release the runner hosts the app in: infra/basecamp/release-0.4.0.env's
+      # BASECAMP_URL and BASECAMP_SHA256 (SHA256SUMS.txt's). This flake cannot read that file,
+      # so scripts/check-run-targets.py (pre-commit, CI) holds the two copies, and the lgpm
+      # pin above, equal.
+      basecampRelease = {
+        version = "0.4.0";
+        url = "https://github.com/logos-co/logos-basecamp/releases/download/0.4.0/logos-basecamp-x86_64.AppImage";
+        sha256 = "df56b2420534f82ca76c597b808efced050c248e95aed6444ea4a7b642e06593";
+      };
+
+      # The app's dependency closure (collectModuleDeps: muster_module from its input, every
+      # other module from muster_module's binDeps, each package's own dependencies with it),
+      # installed into one root for standalone mode's `--modules-dir`. `portable`: the
+      # release's portable variants, with the release's own portable lgpm, as a release
+      # Basecamp loads them. Otherwise the `-dev` variants with the dev lgpm, for a host whose
+      # liblogos is a dev build: the Nim UI's runner (scripts/build-runner-nim.sh, exo-607).
+      modulesRoot = system: portable:
+        let
+          pkgs = import nixpkgs { inherit system; };
+          lgpm = inputs.logos-package-manager.packages.${system}.${if portable then "cli-portable" else "cli"};
+          deps = logos-module-builder.lib.common.collectModuleDeps { inherit portable; } system
+            uiInputs runnerUi.config.dependencies;
+        in pkgs.runCommand "muster-runner-modules${if portable then "" else "-dev"}"
+          { nativeBuildInputs = [ lgpm ]; } ''
+          mkdir -p $out/modules $out/plugins
+          ${pkgs.lib.concatStrings (pkgs.lib.mapAttrsToList (name: package: ''
+            for f in ${package}/*.lgx; do
+              lgpm --modules-dir $out/modules --ui-plugins-dir $out/plugins --allow-unsigned \
+                install --file "$f" >/dev/null
+            done
+            [ -d $out/modules/${name} ] || [ -d $out/plugins/${name} ] || {
+              echo "runner modules: ${name} did not install from ${package}" >&2; exit 1; }
+          '') deps)}
+        '';
+
+      # `.#runner`: the app in the Basecamp release's standalone mode (exo-c67), exposed as a
+      # buildable PACKAGE so `make build` builds all of it ahead: `LogosBasecamp --module <the
+      # app's portable install root> --modules-dir <its dependencies, installed portable>`.
+      # muster_ui's backend runs as the core module muster_ui_backend beside muster_module.
+      # Arguments (--user-dir) pass through. x86_64-linux only: the release AppImage is.
       runnerPkg = system:
         let
           pkgs = import nixpkgs { inherit system; };
-          deps = logos-module-builder.lib.common.collectModuleDeps { } system uiInputs
-            runnerUi.config.dependencies;
-          depsRoot = import "${basecamp}/nix/devDeps.nix" {
-            inherit pkgs system;
-            lgpm = basecamp.inputs.logos-package-manager.packages.${system}.cli;
-          } {
-            packages = pkgs.lib.mapAttrsToList (name: package: { inherit name package; }) deps;
-            exclude = [ "muster_ui" ];
+          basecamp = pkgs.appimageTools.extractType2 {
+            pname = "logos-basecamp";
+            inherit (basecampRelease) version;
+            src = pkgs.fetchurl { inherit (basecampRelease) url sha256; };
           };
         in pkgs.writeShellScriptBin "muster-ui" ''
-          exec ${basecamp.packages.${system}.app-standalone}/bin/LogosBasecamp \
-            --module ${runnerUi.packages.${system}.install} --modules-dir ${depsRoot} "$@"
+          exec ${basecamp}/AppRun \
+            --module ${runnerUi.packages.${system}.install-portable} --modules-dir ${modulesRoot system true} "$@"
         '';
     in
       base // {
         packages = builtins.mapAttrs
-          (system: sysPkgs: sysPkgs // { runner = runnerPkg system; })
+          (system: sysPkgs: sysPkgs // { runner-modules-dev = modulesRoot system false; }
+            // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") { runner = runnerPkg system; })
           base.packages;
       };
 }
