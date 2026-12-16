@@ -3474,7 +3474,7 @@ dependencies = [
 
 [[package]]
 name = "lez_msig_v04_module"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "borsh",
  "hex",

@@ -96,6 +96,20 @@
           src = moduleSrc;
           configFile = ./metadata.json;
           flakeInputs = inputs;
+          # glibc 2.41 and later refuse to dlopen a library whose PT_GNU_STACK asks for an executable
+          # stack ("cannot enable executable stack as shared object requires"), and the staticlib
+          # carries rapidsnark's fq_asm.o, which has no .note.GNU-stack, so the link marks the plugin
+          # RWE. Nothing in it runs code on the stack: clear the flag, and fail the build if any shipped
+          # library still asks for one. Seen 2026-12-09 on glibc 2.43; glibc 2.39 loads it either way.
+          postInstall = ''
+            for so in $out/lib/*.so*; do
+              [ -f "$so" ] && [ ! -L "$so" ] || continue
+              ${pkgs.python3}/bin/python3 ${./tools/clear_execstack.py} "$so"
+              if ${pkgs.binutils}/bin/readelf -lW "$so" | grep GNU_STACK | grep -q RWE; then
+                echo "$so still asks for an executable stack" >&2; exit 1
+              fi
+            done
+          '';
           rustExtraNativeBuildInputs = [ lezArtifactsHook oneGmpErrnoHook pkgs.llvmPackages.libclang ];
           rustEnv = {
             LBC_ROOT_DIR = "${logos-blockchain-circuits.packages.${system}.default}";
