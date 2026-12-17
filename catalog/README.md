@@ -33,7 +33,7 @@ The format is that of the official [`logos-modules-release`](https://github.com/
 
 1. On a clean, up-to-date `main`, run `module/tests/run-suite.sh` and `scripts/ui-parity.sh`. Both must be green.
 2. `scripts/catalog-release.sh`. The release targets this commit, so it must be on GitHub.
-3. Create the GitHub release `muster-v<version>` with the four `.lgx` files and the AppImage, using the `gh release create` line the script prints ([`RELEASING.md`](../RELEASING.md) has every step).
+3. Create the GitHub release `muster-v<version>` with the four `.lgx` files, using the `gh release create` line the script prints ([`RELEASING.md`](../RELEASING.md) has every step).
 4. Commit `catalog/index.json` and `catalog/icons/` to `main`. Basecamp sees the release once it does.
 
 Design: [`docs/design/catalogue-install.md`](../docs/design/catalogue-install.md).

@@ -2,7 +2,7 @@
 
 **As of 2026-10-08 (exo-dcc.3); updated for Basecamp 0.4.0 on 2026-12-02 (exo-7a3).** For anyone with Logos Basecamp who wants to try Muster. You add Muster's catalogue once, then install Muster like any other app; its dependencies come from the official Logos catalogue. Every label below was read on screen in a fresh Basecamp 0.4.0 profile on 2026-12-02, from a catalogue served locally (`scripts/basecamp-local-catalogue.sh`). The code wins over this page.
 
-> **No Basecamp yet?** The [latest release](https://github.com/corpetty/muster/releases/latest) also carries an AppImage: Basecamp with Muster and its dependencies already installed. Download it, `chmod +x`, run it and click **M**; nothing on this page is needed. This page is for adding Muster to the Basecamp you already run.
+> **No Basecamp yet?** Install it from [its releases](https://github.com/logos-co/logos-basecamp/releases) first. Muster's releases up to 0.9.1 also carried an AppImage with Muster inside; there is none since, so this page is the way in.
 
 ## What you need
 
