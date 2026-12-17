@@ -309,6 +309,16 @@ the full module, the mini-app view and the `logoscore` CLI. *(Updated 2026-11-27
 adding a member, with a new threshold, exo-7bb). The private posture has no on-chain test for a Cancel or a Spend; a Queue/ExecuteQueued runs in §14. The rules are the shared `msig_core`, so they
 hold, but no test proves that these actions' private transactions build and land.
 
+**A member added who joined the room after the multisig was made (exo-5a52, fixed 2026-12-17).**
+The multisig's record (the open, the key proofs, the disclosure, its config changes) was sealed
+in epochs before theirs (F-16), so they saw no multisig even once the program held them. The
+add's proposer's client now re-sends it under the current key, once (`lmsig/<ck>/context/<who>`
+records that it did): every event exactly as the room holds it, never re-signed, plus the
+proposals still open. Not the finished payments, and nothing sealed to another member. Decided
+against invariant 7: this is a member disclosing what they legitimately hold to someone the
+multisig admitted, which the epoch scheme never forbade; the joiner opens no earlier epoch.
+`msig_late_join_test` §1–4.
+
 ## 4. Where the code and the design doc disagreed
 
 These were found while writing this page (2026-11-26). Points 1 and 2 were the code falling short

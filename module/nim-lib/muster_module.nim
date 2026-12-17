@@ -4357,7 +4357,23 @@ proc msigTick() =
   gMsigFunds = still
   # a private multisig's member added since creation: the group secret and the newest note,
   # sealed by the add's proposer (exo-0d3.13)
-  let evs = gSession.roomEvents()
+  var evs = gSession.roomEvents()
+  # a member added since the multisig was made, who may have joined the room after it: its
+  # record (ceremony, disclosure, key proofs, config changes, open proposals) re-sent under the
+  # room's current key by the add's proposer's client, once (exo-5a52)
+  var resent = false
+  for ra in reduceAccounts(evs):
+    if ra.family notin [LezMsigFamily, LezMsigPrivateFamily]: continue
+    let (ok, a, _) = lezMsigAccountOf(ra.chain, ra.address, ra.config)
+    if not ok: continue
+    try:
+      for who in msigContextDue(evs, gSession.topic, a, me):
+        let n = gSession.shareMsigContext(ks, evs, gSession.topic, a, who)
+        resent = true
+        echo "[muster] sent lez-msig ", msigbytes.hexOf(a.createKey)[0 ..< 8], "'s record (", n,
+             " events) to added member ", who[0 ..< 12], "…"
+    except CatchableError as e: echo "[muster] lez-msig record: ", e.msg
+  if resent: evs = gSession.roomEvents()
   for ra in reduceAccounts(evs):
     if ra.family != LezMsigFamily: continue
     let (ok, a, _) = lezMsigAccountOf(ra.chain, ra.address, ra.config)

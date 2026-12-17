@@ -118,8 +118,12 @@ new account derived from it. The removed member keeps the old secret, which now 
 retired account (design decision D19, `docs/design/lez-msig.md`).
 
 **Adding a member** sends them the current group secret and the multisig's latest state, sealed to
-them. A member who joined the room *after* the multisig was created cannot yet use it: the room
-announced the multisig before they could read the room (`exo-5a52`, open).
+them. If they joined the room *after* the multisig was created, they could not read its
+announcement, which is sealed under an older epoch key. So the client of whoever proposed the add
+also sends them the multisig's record again under the current key: its setup, the account's
+disclosure, the members' key proofs, its configuration changes and the proposals still open. Each
+record is sent exactly as the room holds it, still signed by its own author. Payments already
+finished are not sent (`exo-5a52`, `msig_late_join_test`).
 
 ## Where the keys live
 

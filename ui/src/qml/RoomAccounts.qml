@@ -1938,7 +1938,7 @@ Item {
                     Layout.topMargin: Theme.spacing.small
                     visible: (parent.st.config || null) !== null && msigBox.addable.length + msigBox.unshared.length > 0
                     text: qsTr("Add a member. They approve with a LEZ account they shared in this room.")
-                          + (parent.st.private === true ? " " + qsTr("Once it executes, they can read the multisig from then on. Someone who joined this room after the multisig was created cannot read it yet, even once added.") : "")
+                          + (parent.st.private === true ? " " + qsTr("Once it executes, they can read the multisig from then on.") : "")
                     color: Theme.palette.textSecondary
                     font.pixelSize: MusterStyle.caption
                     wrapMode: Text.WordWrap
