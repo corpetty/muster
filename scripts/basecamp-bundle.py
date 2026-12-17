@@ -2,7 +2,7 @@
 """The Logos Official packages a Basecamp release needs beside Muster, as the bundle files
 scripts/release-appimage.sh and scripts/basecamp-profile.sh read (exo-7a3.6).
 
-    scripts/basecamp-bundle.py --tag 0.4.0 [--index URL_OR_FILE]
+    scripts/basecamp-bundle.py --tag 0.4.2 [--index URL_OR_FILE]
 
 writes infra/basecamp/bundle-<tag>.tsv and catalog-<tag>.tsv from the Logos Official index:
 
@@ -21,7 +21,7 @@ import argparse, json, os, re, sys, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEX = "https://github.com/logos-co/logos-modules-release/releases/download/index/index.json"
-# what Basecamp 0.4.0 ships in usr/modules and usr/plugins
+# what Basecamp 0.4.2 ships in usr/modules and usr/plugins (as 0.4.0 did)
 BUILTIN = {"capability_module", "intents_module", "modules_state", "package_downloader",
            "package_manager", "storage_module", "app_manager_ui", "main_ui", "package_manager_ui"}
 # Muster's own packages: from its catalogue, never Logos Official

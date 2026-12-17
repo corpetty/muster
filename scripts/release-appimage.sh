@@ -23,7 +23,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 
-. infra/basecamp/release-0.4.0.env
+. infra/basecamp/release-0.4.2.env
 BUNDLE=infra/basecamp/bundle-$BASECAMP_TAG.tsv
 SUB=(--extra-substituters https://cache.nix.logos.co)
 

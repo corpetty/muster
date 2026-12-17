@@ -34,12 +34,12 @@
     # there. The file only: nothing of intents_module is built or bundled. Basecamp 0.4.0's rev.
     logos-intents-module.url = "github:logos-co/logos-intents-module/76b1901b9dd6d76991ba58c1bdae78708354a8b8";
     logos-intents-module.inputs.logos-module-builder.follows = "logos-module-builder";
-    # The runner's host is Basecamp 0.4.0's RELEASE AppImage, the binary users run, fetched by
+    # The runner's host is Basecamp 0.4.2's RELEASE AppImage, the binary users run, fetched by
     # hash (below, `basecampRelease`) and extracted: nothing of Basecamp is evaluated or built
     # (docs/design/build-streamline.md, "the release as the runner's host"). Its standalone mode
     # (--module, --modules-dir) is in every build. A release loads only portable packages, so
     # the runner installs Muster and its dependencies portable, with the portable lgpm this
-    # release's Package Manager links (infra/basecamp/release-0.4.0.env's LGPM_FLAKE).
+    # release's Package Manager links (infra/basecamp/release-0.4.2.env's LGPM_FLAKE).
     logos-package-manager.url = "github:logos-co/logos-package-manager/88fd48e985fb566b2dfd50b1a5b69b3264a7125e";
     # Every Logos dependency the runner bundles (delivery and the RLN modules it needs, lez_core,
     # keystore, signer_manager, eth_rpc, tx_sender, fee, storage) and lez-msig's two provers come
@@ -101,14 +101,14 @@
 
       nixpkgs = logos-module-builder.inputs.nixpkgs;
 
-      # The Basecamp release the runner hosts the app in: infra/basecamp/release-0.4.0.env's
+      # The Basecamp release the runner hosts the app in: infra/basecamp/release-0.4.2.env's
       # BASECAMP_URL and BASECAMP_SHA256 (SHA256SUMS.txt's). This flake cannot read that file,
       # so scripts/check-run-targets.py (pre-commit, CI) holds the two copies, and the lgpm
       # pin above, equal.
       basecampRelease = {
-        version = "0.4.0";
-        url = "https://github.com/logos-co/logos-basecamp/releases/download/0.4.0/logos-basecamp-x86_64.AppImage";
-        sha256 = "df56b2420534f82ca76c597b808efced050c248e95aed6444ea4a7b642e06593";
+        version = "0.4.2";
+        url = "https://github.com/logos-co/logos-basecamp/releases/download/0.4.2/LogosBasecamp-Desktop-v0.4.2-12e350-x86_64.AppImage";
+        sha256 = "22e55a40a3c078b2e6653469416c0779d7fc5cc732140b0db3a9cb6340dabb3b";
       };
 
       # The app's dependency closure (collectModuleDeps: muster_module from its input, every

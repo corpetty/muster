@@ -37,7 +37,7 @@
     # released .lgx, pinned by url + sha256 in deps/deps.json, and its contract vendored in
     # deps/lidl (deps/default.nix). No dependency's source flake is an input
     # (docs/design/build-streamline.md, change 1). The pins are the releases Basecamp 0.4.0's
-    # catalogue serves (infra/basecamp/bundle-0.4.0.tsv), built from the commits the source
+    # catalogue serves (infra/basecamp/bundle-0.4.2.tsv; same SDK as 0.4.0), built from the commits the source
     # inputs used to name.
   };
 

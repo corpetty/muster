@@ -7,7 +7,7 @@
 ## What you need
 
 - **Linux (x86_64 or arm64) or an Apple Silicon Mac.** Releases since 0.3.4 carry all three; on a Mac, see also [`macos.md`](macos.md). The private LEZ multisig's provers are built for Linux x86_64 only, so a private multisig needs that platform.
-- **Logos Basecamp 0.4.0 or later**, from [its releases](https://github.com/logos-co/logos-basecamp/releases). Muster since 0.6.0 runs its backend as a core module, which an older Basecamp cannot start; on Basecamp 0.3.2, stay on Muster 0.5.0 or use its AppImage.
+- **Logos Basecamp 0.4.0 or later** (0.4.2 is the current one, in use since 2026-12-17; it builds on 0.4.0's SDK, and the steps below are unchanged as far as testers have reported), from [its releases](https://github.com/logos-co/logos-basecamp/releases). Muster since 0.6.0 runs its backend as a core module, which an older Basecamp cannot start; on Basecamp 0.3.2, stay on Muster 0.5.0 or use its AppImage.
 - **About 1 GB of downloads and ten minutes.** Most of it is Muster's dependencies, which come from the official Logos catalogue.
 
 ## What adding the catalogue trusts

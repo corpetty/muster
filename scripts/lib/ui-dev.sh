@@ -2,7 +2,7 @@
 # A dev runner: an existing runner's compiled code with THIS tree's QML (exo-720.2).
 # Sourced by scripts/ui-screenshot.sh; never executed.
 #
-# The runner is Basecamp 0.4.0's standalone mode (exo-c67; the release AppImage's AppRun since exo-6f0): `LogosBasecamp --module
+# The runner is Basecamp 0.4.2's standalone mode (exo-c67; the release AppImage's AppRun since exo-6f0): `LogosBasecamp --module
 # <install root> --modules-dir <its dependencies>`, the view loaded from the install root's
 # plugins/muster_ui (qml/Main.qml beside muster_ui_backend_plugin.so). So a QML-only change
 # needs no `make build`: copy that plugin dir, this tree's ui/src/qml in its qml/, into an
@@ -34,12 +34,12 @@ EOF
 }
 
 # ui_design_system — echo the directory holding the Logos design system's QML (Logos/Theme,
-# Logos/Controls) at the rev Basecamp 0.4.0 compiles in (infra/basecamp/release-0.4.0.env):
+# Logos/Controls) at the rev Basecamp 0.4.2 compiles in (infra/basecamp/release-0.4.2.env):
 # neither the release nor the runner has a copy on disk. Fetched once into a cache.
 ui_design_system() {
   local root rev cache
   root="$(git rev-parse --show-toplevel)"
-  rev=$(sed -n 's/^BASECAMP_DESIGN_SYSTEM_REV=//p' "$root/infra/basecamp/release-0.4.0.env")
+  rev=$(sed -n 's/^BASECAMP_DESIGN_SYSTEM_REV=//p' "$root/infra/basecamp/release-0.4.2.env")
   cache="${XDG_CACHE_HOME:-$HOME/.cache}/muster/logos-design-system-$rev"
   if [ ! -f "$cache/src/qml/Logos/Controls/qmldir" ]; then
     rm -rf "$cache"; mkdir -p "$(dirname "$cache")"
@@ -113,7 +113,7 @@ ui_dev_check() {
 
 # ui_qt_env <base runner dir> — export what a bare `qml` / `qmllint` needs to see the QML
 # as the runner does: the runner's own Qt 6 (qtdeclarative, qtbase plugins, qtsvg), read
-# from the runner's closure, and Basecamp 0.4.0's Logos design system (ui_design_system). Sets QML_BIN, QMLLINT_BIN,
+# from the runner's closure, and Basecamp 0.4.2's Logos design system (ui_design_system). Sets QML_BIN, QMLLINT_BIN,
 # LOGOS_QML_LIB (the directory holding Logos/Theme, Logos/Controls) and LOGOS_MESA_EGL
 # (the closure's Mesa EGL vendor file, for GL on Xvfb; empty if the closure has none).
 ui_qt_env() {

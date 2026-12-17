@@ -1,5 +1,5 @@
 module lez_core {
-  version "0.8.0"
+  version "0.8.1"
   description "Logos Execution Zone Core Module for Logos Core"
   category "blockchain"
   depends []

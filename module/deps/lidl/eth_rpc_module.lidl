@@ -1,5 +1,5 @@
 module eth_rpc_module {
-  version "0.2.0"
+  version "0.2.1"
   depends []
 
   method set_chain_config(chain_id: int, config_json: tstr) -> bool description "Store config for a chain. `config_json`: `{ endpoint, proxy?, proxyRequired?, timeoutSecs? }`.\nAn OMITTED `verifiedProxyMode` / `verifiedTimeoutSecs` preserves what is stored — only an\nexplicit `\"off\"` lowers the mode, so a sibling wallet cannot revoke it by silence."
