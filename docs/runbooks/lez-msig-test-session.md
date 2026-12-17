@@ -19,8 +19,8 @@ multisig was created (exo-5a52).
 
   **Why 0.3.1:** the 0.3.0 prover does not load on Linux with glibc 2.41 or later, the version in
   recent Fedora and Arch releases (`ldd --version` shows yours). Basecamp's log then says "cannot
-  enable executable stack". The 0.9.1 AppImage bundles 0.3.0, so on such a system use the catalogue
-  install instead. Patching the installed file does not work: Basecamp refuses a module whose files
+  enable executable stack". Don't use the 0.9.1 AppImage: it bundles 0.3.0 and is no longer
+  maintained. Patching the installed file does not work: Basecamp refuses a module whose files
   changed after it installed them.
 - **Check the prover loaded.** After starting Basecamp, its log should contain
   `Module loaded: lez_msig_v04_module`:
