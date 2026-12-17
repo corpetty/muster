@@ -33,6 +33,8 @@
 ##                                        sealed and authored the same way (exo-05f)
 ##   lmsig/<ck>/rotate/<ck'>              D19: a rotation's successor, the value's "author" the
 ##                                        member proposing it (exo-3dc)
+##   lmsig/<ck>/context/<who>             the multisig's record re-sent to a member added later,
+##                                        the value's "author" the member who sent it (exo-5a52)
 ##   xmsig/<cid>/join/<who>               a Monero multisig setup join (exo-dcc.34.2)
 ##   xmsig/<cid>/kex/<r>/<who>            that member's wallet's round r of the key exchange
 ##   intent/<id>/xsync|xtx/<who>/<i>/<n> a Monero multisig spend's sync data or transaction
@@ -171,7 +173,7 @@ proc authorOf*(e: Event): tuple[authored: bool, author: string] =
       if j.kind == JObject: author = j{"author"}.getStr()
     except CatchableError: discard
     return (true, author)
-  if p.len >= 3 and p[0] == "lmsig" and p[2] in ["gms", "note", "feenote", "chat", "rotate"]:
+  if p.len >= 3 and p[0] == "lmsig" and p[2] in ["gms", "note", "feenote", "chat", "rotate", "context"]:
     # a private lez-msig's sealed copies (exo-efa): the key names the member it is sealed
     # to, the value's "author" the member who sealed it
     var author = ""

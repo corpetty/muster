@@ -5,8 +5,8 @@ member, all in Muster. One of them, the **host**, holds the testnet LEZ and crea
 The other two, the **participants**, need no LEZ at all: approving costs nothing.
 
 This is RFP-005 M1's dogfood journey (exo-0d3.25) without its "add a member" step: Muster 0.9.1 has no
-**Add** button. The next release has one (exo-7bb), for members who were in the room when the
-multisig was created (exo-5a52).
+**Add** button. The next release has one (exo-7bb), including for someone who joined the room after
+the multisig was created (exo-5a52).
 
 ## Before the session: everyone
 

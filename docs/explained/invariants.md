@@ -210,9 +210,13 @@ from their epoch on. [Keys: A room's epoch keys](keys.md#a-rooms-epoch-keys) has
   does not see their content or who is in the room (a known gap).
 - **This epoch scheme is a stand-in** until Logos's chat module, which uses MLS, supports
   persistence and removal. It sits behind an interface built to be swapped.
-- **A member added to a private LEZ multisig after it was announced** cannot read its announcement,
-  because that is in an earlier epoch (`exo-5a52`, open). Fixing it means members deliberately
-  republishing what the new member needs.
+- **A member added to a LEZ multisig after it was announced** is sent its record again by a member
+  (`exo-5a52`): the announcement and what goes with it, each signed by its original author and
+  re-sealed under the current epoch's key, so the new member can act in it. This is a member's
+  deliberate disclosure to someone the multisig itself just admitted, not a weakening of the
+  epoch boundary. The new member still cannot open anything sealed before they joined, and is
+  sent nothing else from then: not the room's chat, and not the multisig's finished payments
+  (`msig_late_join_test` §3).
 
 ---
 

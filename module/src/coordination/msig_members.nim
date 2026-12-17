@@ -17,7 +17,13 @@
 ##     proposer, or, when they removed themselves, the lowest remaining member;
 ##   * memberIdsNow — the room identities a private multisig's notes and group secret go to;
 ##   * rotationOf — D19: the rotation that retired a private multisig, its changes applied here
-##     like a config change's (so its removed member is re-keyed out of the room the same way).
+##     like a config change's (so its removed member is re-keyed out of the room the same way);
+##   * msigContext / msigContextDue / shareMsigContext — exo-5a52: a member added who joined the
+##     room after the multisig was made holds none of the epochs its record was sealed in (F-16).
+##     The add's proposer's client re-sends that record under the room's current key, once: each
+##     event the room already holds, unchanged and still signed by its own author. A deliberate
+##     disclosure by a member, to a member the multisig itself just admitted (invariant 7 holds:
+##     the joiner still reads no epoch before its own, only what a member chose to send again).
 ##
 ## A change is applied when its proposal names the epoch the fold has reached, or an earlier
 ## one no older than the disclosure (a queued change executes after its epoch: the R.2
@@ -26,8 +32,12 @@
 ## room's copy behind until someone discloses the account again.
 ## Pure functions of the event set (invariant 4).
 
-import std/[strutils, sequtils, tables, options, algorithm]
+import std/[json, strutils, sequtils, tables, options, algorithm]
 import ../log/log
+import ../crypto/keystore
+import ../crypto/curve25519
+import ./session
+import ./authorship
 import ../drivers/lez_msig
 import ../lez/msig
 import ./accounts
@@ -155,6 +165,98 @@ proc msigRemovalsDue*(events: seq[Event], room: string, holders: seq[string], me
                      else: "")
         if actor == mine and not result.anyIt(it[0] == who): result.add (who, x.intent)
 
+proc addsOwed(events: seq[Event], room: string, a: LezMsigAccount, me: string,
+               skip: seq[string]): seq[string] =
+  ## The members added since the multisig was made, not in `skip`, whom THIS member's client
+  ## owes a follow-up: the add's proposer's, or the lowest remaining member's when the proposer
+  ## is gone or added themselves.
+  let now = memberIdsNow(events, room, a)
+  let mine = me.toLowerAscii()
+  for x in lezMsigNow(events, a).applied:
+    for ch in x.changes:
+      if ch.kind != ccAddMember: continue
+      let who = keyOwner(events, room, ch.member.key)
+      if who.len == 0 or who in skip or who notin now or who in result: continue
+      let others = sorted(now.filterIt(it != who))
+      let actor = (if x.proposer in now and x.proposer != who: x.proposer
+                   elif others.len > 0: others[0]
+                   else: "")
+      if actor == mine: result.add who
+
+proc msigContextDue*(events: seq[Event], room: string, a: LezMsigAccount, me: string): seq[string] =
+  ## The members added since the multisig was made whom THIS member's client owes its record
+  ## (exo-5a52), the add's proposer's as for the group secret; once each: a member already
+  ## sent it (`lmsig/<ck>/context/<who>`) is not owed it again.
+  let ck = hexOf(a.createKey)
+  var sent: seq[string]
+  for e in events:
+    let k = e.key.split('/')
+    if k.len == 4 and k[0] == "lmsig" and k[1] == ck and k[2] == "context": sent.add k[3].toLowerAscii()
+  addsOwed(events, room, a, me, sent)
+
+proc msigContext*(events: seq[Event], room: string, a: LezMsigAccount): seq[Event] =
+  ## What a member needs to read this multisig and act in it, as the room holds it (exo-5a52), in
+  ## canonical order:
+  ##   * its ceremony: the open, every proved approval key, and, for a successor (D19), the
+  ##     rotation records and ceremonies it descends from;
+  ##   * the account's disclosures;
+  ##   * every account its members (invited or current) shared with the room, which may be
+  ##     their approval key (exo-1f9), with any retraction;
+  ##   * each config change or rotation of it, and each of its proposals not yet final, with
+  ##     every event the room holds for that intent (so the new member sees what waits on them).
+  ## Not its finished payments, and nothing sealed to another member (group secrets, notes).
+  var cks = @[hexOf(a.createKey)]
+  let rots = rotationRecords(events)
+  var grew = true
+  while grew:
+    grew = false
+    for r in rots:
+      if r.createKey == cks[^1] and r.parent notin cks:
+        cks.add r.parent
+        grew = true
+  var members = memberIdsNow(events, room, a)
+  for ck in cks:
+    let c = ceremonyOf(events, room, ck)
+    if c.isSome:
+      for m in c.get.members:
+        if m notin members: members.add m
+  let aid = accountId(a.chain, hexOf(a.address)).toLowerAscii()
+  var proposals: seq[string]
+  var isFinal: seq[string]
+  for e in events:
+    let k = e.key.split('/')
+    if k.len == 3 and k[0] == "intent" and k[2] == "final": isFinal.add k[1]
+  for e in events:
+    let k = e.key.split('/')
+    if k.len != 3 or k[0] != "intent" or k[2] != "propose": continue
+    try:
+      let eff = effectFromJson(e.value)
+      if eff.schemaId != LezMsigSchema: continue
+      let p = proposalOf(eff)
+      if p.multisig == a.address and (p.action.kind in {akConfig, akRotate} or k[1] notin isFinal):
+        proposals.add k[1]
+    except CatchableError: discard
+  for e in canonicalOrder(events):
+    let k = e.key.split('/')
+    if k.len < 3: continue
+    let take =
+      (k[0] == "lmsig" and k[1] in cks and k[2] in ["open", "key", "rotate"]) or
+      (k[0] == "account" and k[1].toLowerAscii() == aid and k[2] == "disclose") or
+      (k[0] == "member" and k[2] == "account" and k[1].toLowerAscii() in members) or
+      (k[0] == "intent" and k[1] in proposals)
+    if take: result.add e
+
+proc shareMsigContext*(s: CoordinationSession, ks: Keystore, events: seq[Event], room: string,
+                       a: LezMsigAccount, who: string): int =
+  ## Send `who`, a member added since the multisig was made, its record (msigContext) under the
+  ## room's current key: each event re-sealed as the room holds it, never re-signed. Then record
+  ## that this member's client did, so it is sent once. The number of events sent.
+  for e in msigContext(events, room, a):
+    s.publish(e)
+    inc result
+  s.publishAuthored(ks, Event(key: "lmsig/" & hexOf(a.createKey) & "/context/" & who.toLowerAscii(),
+    value: $(%*{"author": hexOf(ks.encIdentity().toBytes()), "events": result})))
+
 proc gmsAddsDue*(events: seq[Event], room: string, a: LezMsigAccount, me: string): seq[string] =
   ## The members of a private multisig, added since it was created, who hold no sealed group
   ## secret yet and whom THIS member's client seals it to: the add's proposer, or the lowest
@@ -165,18 +267,7 @@ proc gmsAddsDue*(events: seq[Event], room: string, a: LezMsigAccount, me: string
   for e in events:
     let k = e.key.split('/')
     if k.len == 4 and k[0] == "lmsig" and k[1] == c.get.createKey and k[2] == "gms": sealed.add k[3].toLowerAscii()
-  let now = memberIdsNow(events, room, a)
-  let mine = me.toLowerAscii()
-  for x in lezMsigNow(events, a).applied:
-    for ch in x.changes:
-      if ch.kind != ccAddMember: continue
-      let who = keyOwner(events, room, ch.member.key)
-      if who.len == 0 or who in sealed or who notin now or who in result: continue
-      let others = sorted(now.filterIt(it != who))
-      let actor = (if x.proposer in now and x.proposer != who: x.proposer
-                   elif others.len > 0: others[0]
-                   else: "")
-      if actor == mine: result.add who
+  addsOwed(events, room, a, me, sealed)
 
 proc queuedProposers*(events: seq[Event], multisig: seq[byte]): Table[string, seq[byte]] =
   ## proposal id (hex) → the proposer's approval key, for every proposal in the room for this
