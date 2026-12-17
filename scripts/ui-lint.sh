@@ -30,9 +30,9 @@ trap 'rm -rf "$OUT"' EXIT
 # 1b. The same QML against the design system Basecamp ships (infra/basecamp/release-*.env):
 #     Basecamp resolves every plugin's Logos.* imports to its own compiled copy, so a
 #     property only another release has fails the whole view there and nowhere else
-#     (2026-10-12: Launch did nothing). Since the runner became Basecamp 0.4.0 (exo-c67) the
+#     (2026-10-12: Launch did nothing). Since the runner became Basecamp 0.4.2 (exo-c67) the
 #     two are the same rev; the pass stays for when they part again. Fetched once into a cache.
-. infra/basecamp/release-0.4.0.env
+. infra/basecamp/release-0.4.2.env
 DS_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/muster/logos-design-system-$BASECAMP_DESIGN_SYSTEM_REV"
 if [ ! -f "$DS_CACHE/src/qml/Logos/Controls/qmldir" ]; then
   rm -rf "$DS_CACHE"; mkdir -p "$(dirname "$DS_CACHE")"

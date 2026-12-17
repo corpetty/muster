@@ -1,5 +1,5 @@
 module delivery_module {
-  version "0.4.0"
+  version "0.4.2"
   description "Logos Delivery Module - High-level message-delivery API"
   category "protocol"
   depends [rln_module]

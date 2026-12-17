@@ -5,11 +5,11 @@
 #   scripts/basecamp-profile.sh alice [--fresh] [--xvfb :97] [--no-launch]
 #
 # It installs into .run/basecamp/<name>/ (Basecamp's --user-dir):
-#   1. the release AppImage (infra/basecamp/release-0.4.0.env), downloaded once and checked;
+#   1. the release AppImage (infra/basecamp/release-0.4.2.env), downloaded once and checked;
 #   2. the Logos Official packages, each checked against its sha256: muster's dependencies
-#      (infra/basecamp/bundle-0.4.0.tsv, the set the release AppImage bakes in: delivery and
+#      (infra/basecamp/bundle-0.4.2.tsv, the set the release AppImage bakes in: delivery and
 #      its RLN modules, lez_core, the 0.2.x EVM modules and the signer manager) and what a
-#      person adds from the default catalog (infra/basecamp/catalog-0.4.0.tsv: the keystore,
+#      person adds from the default catalog (infra/basecamp/catalog-0.4.2.tsv: the keystore,
 #      signer and RPC apps). Both are written by scripts/basecamp-bundle.py. A local install
 #      resolves no dependencies, so these go first;
 #   3. muster_module and muster_ui from this tree, as .#lgx-portable (the release accepts
@@ -40,7 +40,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 SUB=(--extra-substituters https://cache.nix.logos.co)
-. infra/basecamp/release-0.4.0.env
+. infra/basecamp/release-0.4.2.env
 BASE=$ROOT/.run/basecamp
 PROFILE=$BASE/$NAME
 mkdir -p "$BASE/catalog"

@@ -1,5 +1,5 @@
 module fee_module {
-  version "0.2.0"
+  version "0.2.1"
   depends []
 
   method suggest_fees(chain_id: int) -> tstr description "Slow/normal/fast suggestions for a chain, derived from `eth_feeHistory`.\n\n`{ ok, chainId, baseFeePerGas, source, tiers: { slow, normal, fast } }`\nwhere each tier is `{ maxFeePerGas, maxPriorityFeePerGas }` as decimal\nwei strings. `source` is `\"feeHistory\"`, `\"maxPriorityFee\"` (a 1559 chain\nwhose reward rows were blank, priced off the node's own tip) or\n`\"gasPrice\"` (a chain with no base fee). A fee history that cannot be read\nis `ok: false`."

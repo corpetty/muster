@@ -13,7 +13,7 @@ multisig was created (exo-5a52).
 - **A Linux x86_64 computer with at least 16 GB of memory.** Each private transaction is proved on
   the device of whoever sends it, at up to about 10 GB. Approving a member's removal uses the prover
   too, so everyone needs it, not only the host. macOS and ARM Linux cannot run it yet.
-- **Muster 0.9.1, with the prover at 0.3.1.** Install Muster from its catalogue in Basecamp 0.4.0
+- **Muster 0.9.1, with the prover at 0.3.1.** Install Muster from its catalogue in Basecamp 0.4.2
   ([`install-from-catalogue.md`](install-from-catalogue.md)). Keep **LEZ Multisig Prover (v0.4)**
   ticked, and check in **Package Manager** that it is **0.3.1**: update it if it shows 0.3.0.
 

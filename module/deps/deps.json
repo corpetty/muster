@@ -2,84 +2,84 @@
   "_comment": [
     "Muster's Logos dependencies as their released .lgx files (docs/design/build-streamline.md, change 1).",
     "Each: the release, its sha256 (a release tag's asset can change under it: exo-68a1), and the dependencies its own manifest names,",
-    "which the runner's module set is closed over. The Logos Official ones are Basecamp 0.4.0's (infra/basecamp/bundle-0.4.0.tsv);",
+    "which the runner's module set is closed over. The Logos Official ones are Basecamp 0.4.2's (infra/basecamp/bundle-0.4.2.tsv);",
     "storage_module is 3.0.2, the one the runner bundled from source; the provers are this repo's, from the muster-v0.9.1 release",
     "(programs/lez-msig unchanged since muster-v0.9.0; lez_msig_v04_module 0.3.1, the catalogue's, which loads on glibc 2.41+).",
     "Contracts-only entries (no url) give the builders a dependency's LIDL; muster calls none of these through a typed wrapper."
   ],
   "beacon_api_module": {
-    "version": "0.2.0",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/beacon_api_module-v0.2.0/beacon_api_module-0.2.0.lgx",
-    "hash": "sha256-YedxU2IBGuQYrTX5AAeRlF5XQgvNS+twnT0C3Nsq8bA=",
+    "version": "0.2.1",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/beacon_api_module-v0.2.1/beacon_api_module-0.2.1.lgx",
+    "hash": "sha256-yoyrwS+ms9+fJtdnY2fBui2WQIlqUG+SsUvMF7nRMro=",
     "dependencies": []
   },
   "delivery_module": {
-    "version": "0.4.0",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/delivery_module-v0.4.0/delivery_module-0.4.0.lgx",
-    "hash": "sha256-QADMqx/7yicaozpFwaLygFGIytFZvcZRtgnhC5geBK4=",
+    "version": "0.4.2",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/delivery_module-v0.4.2/delivery_module-0.4.2.lgx",
+    "hash": "sha256-NYZAYqATof8r7rsYxDGt74UvvJ8ISAuTfqZWvD5X7FM=",
     "dependencies": [
       "rln_module"
     ]
   },
   "eth_rpc_module": {
-    "version": "0.2.0",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/eth_rpc_module-v0.2.0/eth_rpc_module-0.2.0.lgx",
-    "hash": "sha256-hZmEBWpuSCNnM2wupjzV8y/F8bkVdUX6sSCzgtozPYw=",
+    "version": "0.2.1",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/eth_rpc_module-v0.2.1/eth_rpc_module-0.2.1.lgx",
+    "hash": "sha256-cnubizGXQuadLYujrMaI0A8xzzfp/ctxFKLbtVMYT4s=",
     "dependencies": []
   },
   "fee_module": {
-    "version": "0.2.0",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/fee_module-v0.2.0/fee_module-0.2.0.lgx",
-    "hash": "sha256-YQ5yBfFNLRNvFBOgGro9ZumXtjE2WZhwxVdmbFkWQpI=",
+    "version": "0.2.1",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/fee_module-v0.2.1/fee_module-0.2.1.lgx",
+    "hash": "sha256-z7sBQHinP6o3/UjgTN+sbgK/Q23ISstT+7Xn1rpwsV4=",
     "dependencies": [
       "eth_rpc_module"
     ]
   },
   "keystore_module": {
-    "version": "0.2.1",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/keystore_module-v0.2.1/keystore_module-0.2.1.lgx",
-    "hash": "sha256-Kk3KkMPpEK7wjv19A5vU38uk3iyMT0hVLvdAJg3Ditc=",
+    "version": "0.2.2",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/keystore_module-v0.2.2/keystore_module-0.2.2.lgx",
+    "hash": "sha256-ZAFPxFjn9mWbmw/US/GVfNxJlylH3ZMx3nOi+2vTHd0=",
     "dependencies": []
   },
   "lez_core": {
-    "version": "0.8.0",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/lez_core-v0.8.0/lez_core-0.8.0.lgx",
-    "hash": "sha256-l4sQHT0QzUKfLYFz8VmdvoVrp7ttYgFTI808V6iAhTI=",
+    "version": "0.8.1",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/lez_core-v0.8.1/lez_core-0.8.1.lgx",
+    "hash": "sha256-/CJ4t9mF1PYEmWdeftOx+8mD5TDyDk18cFt+Jf3gIj0=",
     "dependencies": []
   },
   "membership_allocation_client_module": {
-    "version": "0.3.3",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/membership_allocation_client_module-v0.3.3/membership_allocation_client_module-0.3.3.lgx",
-    "hash": "sha256-4UW/wawPelU1FshX3XmiM+qXACiaEvxYZjJ0KV0I8g0=",
+    "version": "0.3.5",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/membership_allocation_client_module-v0.3.5/membership_allocation_client_module-0.3.5.lgx",
+    "hash": "sha256-uXdLnwD966YZjkinZzX3sbcSW2LomqA4QPousR9pgrc=",
     "dependencies": []
   },
   "rln_lez_module": {
-    "version": "6.3.0",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/rln_lez_module-v6.3.0/rln_lez_module-6.3.0.lgx",
-    "hash": "sha256-CyDRTiEwGMpFwHC6OuS8drBjfWbrpiSI6brgIoqcRWA=",
+    "version": "6.3.2",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/rln_lez_module-v6.3.2/rln_lez_module-6.3.2.lgx",
+    "hash": "sha256-O/CFAVC7VEQ73JkgZg9lG6kw1QxtzvE6zlsq6HFouDE=",
     "dependencies": []
   },
   "rln_module": {
-    "version": "0.20.0",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/rln_module-v0.20.0/rln_module-0.20.0.lgx",
-    "hash": "sha256-WiA4PcyxsroX5bRoYTBaVQ9aJHtc9AWgz9njC1/Wj/g=",
+    "version": "0.20.3",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/rln_module-v0.20.3/rln_module-0.20.3.lgx",
+    "hash": "sha256-D5RFEL4vtNszeTxLanl+aS9N/MiHY0U3Ft4PCfk7vPs=",
     "dependencies": [
       "rln_lez_module",
       "membership_allocation_client_module"
     ]
   },
   "signer_manager_module": {
-    "version": "0.2.1",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/signer_manager_module-v0.2.1/signer_manager_module-0.2.1.lgx",
-    "hash": "sha256-RnoIHiuvUSDhQKbQCFhOb+N4IeNtyMe6EmHApnuaVFQ=",
+    "version": "0.2.2",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/signer_manager_module-v0.2.2/signer_manager_module-0.2.2.lgx",
+    "hash": "sha256-jgNVRSdiRb+l6qznzGnBdS0CBTF5U/s09e0cBtHQ9Fw=",
     "dependencies": [
       "keystore_module"
     ]
   },
   "tx_sender_module": {
-    "version": "0.2.0",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/tx_sender_module-v0.2.0/tx_sender_module-0.2.0.lgx",
-    "hash": "sha256-2t3c+pp7xFi/4tN8lXdbZVxgY4u91vgrapul3Ut2geM=",
+    "version": "0.2.1",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/tx_sender_module-v0.2.1/tx_sender_module-0.2.1.lgx",
+    "hash": "sha256-Lvf8HVRJxVqB+dYAplqLMpx2cq1/hTL98f/qVGCBDuA=",
     "dependencies": [
       "eth_rpc_module",
       "fee_module",
@@ -87,9 +87,9 @@
     ]
   },
   "verified_proxy_module": {
-    "version": "0.2.1",
-    "url": "https://github.com/logos-co/logos-modules-release/releases/download/verified_proxy_module-v0.2.1/verified_proxy_module-0.2.1.lgx",
-    "hash": "sha256-bUDl8uGKzrTX5aLWQLCUD071IyCwTQHN1b2f1LvLxig=",
+    "version": "0.2.2",
+    "url": "https://github.com/logos-co/logos-modules-release/releases/download/verified_proxy_module-v0.2.2/verified_proxy_module-0.2.2.lgx",
+    "hash": "sha256-UUvKwfBCUeb/IFWcvJmkK68D/H1cVWGvD2WTU9nj5AE=",
     "dependencies": [
       "beacon_api_module"
     ]
