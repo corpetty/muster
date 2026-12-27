@@ -1,8 +1,7 @@
 # lezreg.toml: the lez-msig program's listing in the LEZ Program Registry, a community-run
 # registry on the LEZ testnet (https://registry.nameswallet.app/). It is not run by Logos.
-# Merging this file sends nothing. Only the key of the program's account can register it, from
-# this directory in a checkout of the commit that built the deployed msig.bin (0005be3d), with
-# this file copied in (see the pull request):
+# Merging this file sends nothing. Only the key of the program's account can register it,
+# from this directory:
 #   lezreg adopt 7K9JNgKtJgGng5Ru9LnmiuTk7FmQUYYJVBXsdBtDA96o --network testnet --dry-run
 # then the same with --yes. Guide: https://registry.nameswallet.app/agents.md
 
